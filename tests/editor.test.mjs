@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { combine, invert, feather, composite, maskPixels } from '../dist/selection.mjs';
+import { replay, diff, History } from '../dist/history.mjs';
+import { anchored } from '../dist/viewport.mjs';
+
+test('binary union, subtraction, replacement and inversion never mutate the saved component', () => {
+  const a = Uint8Array.of(0, 255, 255, 0);
+  const b = Uint8Array.of(0, 0, 128, 255);
+  assert.deepEqual([...combine(a, b, 'add')], [0, 255, 255, 255]);
+  assert.deepEqual([...combine(a, b, 'subtract')], [0, 255, 0, 0]);
+  assert.deepEqual([...combine(a, b, 'replace')], [0, 0, 255, 255]);
+  assert.deepEqual([...invert(a)], [255, 0, 0, 255]);
+  assert.deepEqual([...a], [0, 255, 255, 0]);
+  assert.deepEqual([...maskPixels(a.slice(0, 2))], [0, 0, 0, 255, 255, 255, 255, 255]);
+});
+
+test('feathering ramps inward and preserves holes and disconnected islands', () => {
+  const mask = new Uint8Array(49).fill(255);
+  mask[24] = 0;
+  const soft = feather(mask, 7, 7, 2);
+  assert.equal(soft[24], 0);
+  assert.equal(soft[25], 85);
+  assert.equal(soft[26], 170);
+  assert.equal(soft[27], 255);
+  assert.equal(mask[25], 255);
+  assert.deepEqual([...feather(Uint8Array.of(255, 0, 255), 3, 1, 1)], [128, 0, 128]);
+});
+
+test('external results preserve every protected channel at all feather settings', () => {
+  const width = 67, height = 35;
+  const data = Uint8ClampedArray.from({length: width * height * 4}, (_, i) => i % 251);
+  const src = { width, height, data };
+  const original = data.slice();
+  const result = { ...src, data: new Uint8ClampedArray(data.length).fill(255) };
+  const mask = Uint8Array.from({length: width * height}, (_, i) => i % 7 < 4 ? 255 : 0);
+  for (const radius of [0, 1, 12, 32]) {
+    const out = composite(src, result, mask, radius);
+    assert.notDeepEqual(out, original);
+    for (let j = 0; j < out.length; j++) {
+      if (!mask[j >> 2] || j % 4 === 3) assert.equal(out[j], original[j]);
+    }
+  }
+  assert.deepEqual(src.data, original);
+  assert.throws(() => composite(src, { ...result, width: height, height: width }, mask));
+  assert.throws(() => composite(src, result, mask.slice(1)));
+  assert.throws(() => composite(src, result, new Uint8Array(mask.length)));
+});
+
+test('XOR history round-trips partial edge tiles, retaining only changed tiles', () => {
+  for (const channels of [1, 4]) {
+    const a = new Uint8ClampedArray(67 * 35 * channels).fill(144);
+    const b = a.slice();
+    b[b.length - 1] = 99;
+    const patch = diff(a, b, 67, channels);
+    assert.equal(patch.length, 1);
+    assert.equal(patch[0].bytes.length, 9 * channels);
+    assert.deepEqual(replay(a, patch, 67 * channels), b);
+    assert.deepEqual(replay(b, patch, 67 * channels), a);
+  }
+});
+
+test('selection history has bounded depth and branching invalidates redo', () => {
+  const history = new History();
+  let state = { image: { width: 1, height: 1, data: new Uint8Array(4) }, mask: Uint8Array.of(0) };
+  for (let i = 0; i < 15; i++) {
+    const next = { ...state, mask: invert(state.mask) };
+    history.record(state, next);
+    state = next;
+  }
+  assert.equal(history.past.length, 12);
+  const previous = history.step(state);
+  assert.equal(previous.mask[0], 0);
+  assert.equal(history.step(previous, true).mask[0], 255);
+  history.step(state);
+  history.record(previous, { ...previous, feather: 7 });
+  assert.equal(history.future.length, 0);
+});
+
+test('pointer-relative zoom keeps the same document point under the fingers', () => {
+  const view = { x: -70, y: -50, scale: 1.5 };
+  const from = { x: 120, y: 100 }, to = { x: 135, y: 140 };
+  const next = anchored(view, from, to, 2, 600, 400);
+  for (const axis of ['x', 'y'])
+    assert.equal((from[axis] - view[axis]) / view.scale, (to[axis] - next[axis]) / next.scale);
+  assert.equal(anchored(view, from, to, 40, 600, 400).scale, 16);
+});
