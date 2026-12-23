@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sketch Inspector — SketchForge AI</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="intelligence/inspector.css">
+  <script type="module" src="intelligence/inspector.mjs"></script>
+</head>
+<body>
+  <header>
+    <strong><img src="assets/mark.svg" width="32" alt=""> SketchForge <sup>AI</sup></strong>
+    <button id="sample">Try sample</button>
+    <button id="open">Open sketch</button>
+    <input hidden type="file" id="file" accept="image/png,image/jpeg,image/webp">
+  </header>
+  <main>
+    <section>
+      <div class="title"><h1>Sketch inspector</h1><small>1200 × 800</small></div>
+      <div class="stage">
+        <canvas id="view" width="1200" height="800" aria-label="Original and proposed sketch comparison"></canvas>
+      </div>
+      <label class="compare">Original <input id="split" type="range" value="35" aria-label="Original image percentage"> Preview</label>
+      <div class="legend">
+        <label><input id="ends" type="checkbox" checked> Open ends</label>
+        <label><input id="gaps" type="checkbox" checked> Small gaps</label>
+        <label><input id="regions" type="checkbox" checked> Closed areas</label>
+      </div>
+      <p>Overlays appear on the preview side only. The PNG excludes all markers.</p>
+    </section>
+    <aside>
+      <small>READINESS FOR FILLING</small>
+      <p id="status" role="status">Preparing sample…</p>
+      <dl>
+        <dt>Open endpoints</dt><dd id="tips">—</dd>
+        <dt>Gap candidates</dt><dd id="pairs">—</dd>
+        <dt>Closed regions</dt><dd id="closed">—</dd>
+        <dt>Specks removed</dt><dd id="removed">—</dd>
+      </dl>
+      <fieldset id="settings">
+        <legend>Prepare line art</legend>
+        <label>Threshold offset <output id="value">12</output></label>
+        <input id="offset" aria-label="Threshold offset" type="range" min="3" max="40" value="12">
+        <p>Lower to keep faint strokes. The preview converts dark lines on light paper to black and white.</p>
+        <label><input type="checkbox" id="clean" checked> Remove specks under 6 px</label>
+        <label><input type="checkbox" id="crop"> Crop and center</label>
+        <label><input type="checkbox" id="repair"> Bridge gaps up to 8 px</label>
+      </fieldset>
+      <button id="accept" disabled>Accept preview</button>
+      <button id="save" disabled>Download PNG</button>
+      <p id="note" role="status">Your original stays unchanged on this device.</p>
+    </aside>
+  </main>
+</body>
+</html>
