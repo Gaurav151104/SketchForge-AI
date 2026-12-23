@@ -62,7 +62,7 @@ export async function study(d) {
   }
   const before = paint(drawing, false),
     image = paint(photo, true);
-  return { image, before, photo: true, empty: false, name: d.name };
+  return { image, before, reference: before, photo: true, empty: false, name: d.name };
 }
 
 export function preview(mask, radius) {

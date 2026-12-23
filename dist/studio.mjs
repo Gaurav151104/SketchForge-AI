@@ -3,6 +3,8 @@ import { saveDraft, loadDrafts, showRecent } from './drafts.mjs';
 import { canvas, w, h, display, preview, drawing, emptyMask, blank, lamp, study } from './canvas.mjs';
 import { invert, feather } from './selection.mjs';
 import { viewport } from './viewport.mjs';
+import { openLab } from './material-lab.mjs';
+import { enclosed } from './engine.mjs';
 import { History } from './history.mjs';
 import { render } from './rendering.mjs';
 import { applyResult, readImage, exportPNG, download } from './exchange.mjs';
@@ -34,6 +36,7 @@ function update() {
     $('#' + id).disabled = !selected;
   $('#invert').disabled = doc.empty;
   $('#apply').disabled = busy || doc.empty || (!selected && (selecting() || doc.photo));
+  $('#open-lab').disabled = $('#apply').disabled;
   $('#apply').textContent = busy
     ? 'Working…'
     : selected
@@ -152,6 +155,27 @@ $('#apply').onclick = () =>
     }
     hint('Finish applied. Compare or select another detail.');
   });
+
+$('#open-lab').onclick = () => {
+  if (busy || draw.active() || doc.empty) return;
+  const mask = selected ? feather(doc.mask, w, h, doc.feather) : enclosed(doc.image.data, w, h);
+  if (!mask.some(Boolean)) return hint('Close the outline or select a component first.');
+  const component = selected && doc.parts.find(p => p.mask.every((v, i) => v === doc.mask[i]));
+  stopCompare();
+  openLab({
+    image: doc.image,
+    mask,
+    source: doc.reference ?? doc.original ?? doc.image,
+    name: doc.name,
+    part: component?.name ?? (selected ? 'Selected area' : 'Enclosed shapes'),
+    onApply(image, label) {
+      commit({ original: doc.original ?? doc.image, image, mask: emptyMask() });
+      chooseFinish('tint');
+      setTool('pick');
+      hint(label + ' applied. Compare or undo to inspect.');
+    },
+  });
+};
 
 function compare(a, b, left = 'Before', right = 'After') {
   view.reset();
