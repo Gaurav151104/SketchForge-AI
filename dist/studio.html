@@ -57,6 +57,12 @@
                 />
               </svg>
             </button>
+            <button data-tool="lasso" title="Freehand lasso (L)" aria-label="Freehand lasso">
+              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="9" ry="7"/><circle cx="7" cy="16" r="2.5"/><path d="M9 18q2 5 8 2"/></svg>
+            </button>
+            <button data-tool="hand" title="Pan (H or hold Space)" aria-label="Pan">
+              <svg viewBox="0 0 24 24"><path d="M6 13V6a1.6 1.6 0 0 1 3.2 0v5V3.8a1.6 1.6 0 0 1 3.2 0V11 5a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v7a7 7 0 0 1-13 4l-3-5q-1-3 3.2-1Z"/></svg>
+            </button>
           </div>
           <div class="tools">
             <button id="undo" title="Undo" aria-label="Undo" disabled>
@@ -71,6 +77,7 @@
           <div id="board">
             <canvas id="canvas" width="1200" height="800" aria-label="Drawing canvas"></canvas>
             <canvas id="mask" width="1200" height="800" aria-hidden="true"></canvas>
+            <canvas id="stroke" width="1200" height="800" aria-hidden="true"></canvas>
             <div id="guide">
               <h1>Start with <em>a line.</em></h1>
               <p>Draw a closed outline anywhere on the canvas.</p>
@@ -78,11 +85,22 @@
             </div>
             <div id="compare" hidden>
               <canvas id="before" width="1200" height="800"></canvas>
+              <canvas id="after" width="1200" height="800"></canvas>
               <div class="divider"></div>
-              <span>Before</span><span>After</span>
+              <span id="left-label">Before</span><span id="right-label">After</span>
               <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
             </div>
           </div>
+        </div>
+        <div class="viewbar">
+          <div class="zoom-controls">
+            <button id="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+            <button id="zoom" title="Actual pixels (1)" aria-label="Reset to 100%">100%</button>
+            <button id="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+            <button id="fit" title="Fit canvas (0)">Fit</button>
+          </div>
+          <button id="versions" title="Save, compare or restore versions (V)">Versions <span id="count"></span></button>
+          <button id="keys" aria-label="Keyboard shortcuts" title="Shortcuts (?)">?</button>
         </div>
         <div class="status">
           <span id="hint" role="status">Draw a closed outline, then choose a material.</span>
@@ -96,19 +114,55 @@
         </div>
       </section>
       <aside>
-        <div class="setting">
+        <nav class="tabs" aria-label="Inspector">
+          <button data-panel="finish" aria-pressed="true">Finish</button>
+          <button data-panel="selection">Selection</button>
+          <button data-panel="exchange">Exchange</button>
+        </nav>
+        <section class="setting" id="tool-controls">
           <h3 id="tool">Pencil</h3>
           <label class="line"
             ><span id="size-label">Stroke width</span><output for="size" id="measure">5 px</output></label
           >
           <input type="range" aria-labelledby="size-label" id="size" min="2" max="48" value="5" />
+        </section>
+        <section class="setting panel" id="selection" hidden>
+          <h3>Selection</h3>
           <div class="choices">
             <button id="brush" class="select-mode">Brush select</button>
             <button id="wand" class="select-mode">Color select</button>
+            <button id="loop" class="select-mode">Lasso</button>
           </div>
-          <button id="clear" hidden>Clear selection</button>
-        </div>
-        <div class="setting">
+          <div class="choices modes" aria-label="Selection operation">
+            <button data-mode="replace" class="select-mode">Replace</button>
+            <button data-mode="add" class="select-mode">+ Add</button>
+            <button data-mode="subtract" class="select-mode">− Subtract</button>
+          </div>
+          <label class="line" for="feather">Feather inside <output id="radius">0 px</output></label>
+          <input id="feather" type="range" min="0" max="32" value="0" />
+          <div class="line">
+            <button id="invert">Invert mask</button>
+            <button id="clear">Clear selection</button>
+          </div>
+          <h3>Components</h3>
+          <button id="save-part" class="wide">Save selection</button>
+          <div id="parts"></div>
+          <p>White marks the editable area. Feathering blends inward only.</p>
+          <button id="mask-png" class="wide">Export B&amp;W mask</button>
+        </section>
+        <section class="setting panel" id="exchange" hidden>
+          <h3>Image exchange</h3>
+          <p>1200 × 800 px · PNG<br>Export the canvas and mask separately. Keep this view and selection while generating.</p>
+          <button id="base-png" class="wide">Export current image</button>
+          <button id="exchange-mask" class="wide">Export B&amp;W mask</button>
+          <button id="import-result" class="pill dark">Import result</button>
+          <input id="result" type="file" hidden accept="image/png,image/jpeg,image/webp" />
+          <p>Only the current selection changes. Import a result at exactly 1200 × 800 pixels. To replace the whole image, invert an empty mask.</p>
+          <h3>Source</h3>
+          <button id="original-png" class="wide">Export original canvas</button>
+          <button id="upload-file" class="wide" hidden>Download untouched upload</button>
+        </section>
+        <section class="setting panel" id="finish">
           <h3>Finish</h3>
           <div class="finishes">
             <button data-material="satin" aria-pressed="true"><i></i>Satin</button>
@@ -128,7 +182,7 @@
           </div>
           <button id="apply" class="pill orange" disabled>Render sketch</button>
           <p id="info">Local AI shading works best on simple, closed shapes.</p>
-        </div>
+        </section>
         <div class="setting studies">
           <h3>Example designs</h3>
           <div id="examples"></div>
@@ -136,6 +190,35 @@
         </div>
       </aside>
     </main>
+    <dialog id="timeline">
+      <form method="dialog"><h3>Design versions</h3><button class="bare" aria-label="Close">×</button></form>
+      <p>Restoring keeps the other versions. Save a new branch after editing.</p>
+      <button id="snapshot" class="wide">+ Save current version</button>
+      <div id="version-list"></div>
+      <div class="pair">
+        <label>Left<select id="left"></select></label>
+        <label>Right<select id="right"></select></label>
+      </div>
+      <button id="compare-pair" class="pill dark">Compare versions</button>
+    </dialog>
+    <dialog id="naming">
+      <form><h3 id="name-title"></h3>
+        <input id="part-name" aria-label="Name" maxlength="42" required autocomplete="off" />
+        <div class="line"><button type="button" id="cancel-name" class="bare">Cancel</button>
+        <button class="pill dark">Save</button></div>
+      </form>
+    </dialog>
+    <dialog id="shortcuts">
+      <form method="dialog"><h3>Shortcuts</h3><button class="bare" aria-label="Close">×</button></form>
+      <p>P · Pencil &nbsp; O · Ellipse &nbsp; R · Rectangle &nbsp; E · Eraser<br>
+      L · Lasso &nbsp; W · Color select &nbsp; B · Brush select<br>
+      Shift · Add &nbsp; Alt · Subtract &nbsp; [ ] · Size<br>
+      I · Invert &nbsp; Esc · Clear selection or exit comparison<br>
+      H · Hand &nbsp; Space + drag · Pan &nbsp; + / − · Zoom<br>
+      0 · Fit &nbsp; 1 · 100% &nbsp; V · Versions<br>
+      Ctrl / ⌘ Z · Undo &nbsp; Ctrl / ⌘ Shift Z · Redo</p>
+      <p>Touch with two fingers to move and pinch to zoom.</p>
+    </dialog>
     <dialog id="drafts" aria-labelledby="recent-title">
       <form method="dialog">
         <h3 id="recent-title">Recent designs</h3>

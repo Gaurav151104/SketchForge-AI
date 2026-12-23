@@ -1,4 +1,4 @@
-// Keep a small set of documents on the current device, never their full histories.
+// Keep a small set of documents on the current device, including named versions but excluding transient undo stacks.
 const database = new Promise((resolve, reject) => {
   const request = indexedDB.open('sketchforge', 1);
   request.onupgradeneeded = () => request.result.createObjectStore('drafts');
@@ -32,4 +32,30 @@ export async function saveDraft(doc) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+}
+
+export async function showRecent(open) {
+  const list = document.querySelector('#list');
+  const dialog = document.querySelector('#drafts');
+  list.replaceChildren();
+  const recent = await loadDrafts().catch(() => null);
+  if (!recent) list.textContent = 'Device storage unavailable. Export your work before leaving.';
+  else if (!recent.length) list.textContent = 'Your first drawing will appear here.';
+  else for (const item of recent) {
+    const button = document.createElement('button');
+    const thumb = document.createElement('canvas');
+    thumb.width = item.image.width;
+    thumb.height = item.image.height;
+    thumb.getContext('2d').putImageData(item.image, 0, 0);
+    const title = document.createElement('strong'), date = document.createElement('small');
+    title.textContent = item.name;
+    date.textContent = new Date(item.saved).toLocaleString();
+    button.append(thumb, title, date);
+    button.onclick = () => {
+      dialog.close();
+      open(item);
+    };
+    list.append(button);
+  }
+  dialog.showModal();
 }
