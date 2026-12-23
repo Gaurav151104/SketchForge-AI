@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import type { AppContext } from './context.ts';
 import { errorHandler, notFoundHandler } from './middleware/errors.ts';
 import { localOnly, rateLimit, securityHeaders } from './middleware/security.ts';
+import { assetRoutes } from './routes/assets.ts';
 import { healthRoutes } from './routes/health.ts';
 
 export function createApp(ctx: AppContext): Express {
@@ -17,6 +18,7 @@ export function createApp(ctx: AppContext): Express {
 
   const api = express.Router();
   api.use(healthRoutes(ctx));
+  api.use(assetRoutes(ctx));
   app.use('/api', api);
 
   app.use(notFoundHandler);
