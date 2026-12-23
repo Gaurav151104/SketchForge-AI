@@ -12,6 +12,18 @@ export function createApp(ctx: AppContext): Express {
   app.set('etag', false);
   app.set('query parser', 'simple');
 
+  app.use((req, res, next) => {
+    const start = performance.now();
+    res.on('finish', () =>
+      ctx.logger.debug('request', {
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        ms: Math.round(performance.now() - start),
+      }),
+    );
+    next();
+  });
   app.use(securityHeaders);
   app.use(localOnly(ctx.config.ALLOWED_ORIGINS));
   app.use(rateLimit({ windowMs: 60_000, max: 600 }));

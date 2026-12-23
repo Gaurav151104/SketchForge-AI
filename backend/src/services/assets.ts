@@ -37,10 +37,12 @@ export class AssetService {
 
   /** Validates and normalizes an upload. Identical content returns the existing asset. */
   async ingest(kind: 'sketch' | 'mask', input: Buffer): Promise<{ asset: Asset; created: boolean; coverage?: number }> {
-    const normalized = kind === 'mask' ? await normalizeMask(input) : await normalizeSketch(input);
-    const coverage: number | undefined = 'coverage' in normalized ? normalized.coverage : undefined;
-    const { asset, created } = await this.store(kind, normalized.png, normalized.width, normalized.height);
-    return { asset, created, ...(coverage !== undefined && { coverage }) };
+    if (kind === 'mask') {
+      const { png, width, height, coverage } = await normalizeMask(input);
+      return { ...(await this.store(kind, png, width, height)), coverage };
+    }
+    const { png, width, height } = await normalizeSketch(input);
+    return this.store(kind, png, width, height);
   }
 
   async store(kind: AssetKind, png: Buffer, width: number, height: number): Promise<{ asset: Asset; created: boolean }> {
