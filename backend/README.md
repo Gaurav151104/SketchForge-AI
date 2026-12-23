@@ -101,3 +101,14 @@ Other things to know:
 - the ComfyUI provider against an in-process fake ComfyUI, covering WebSocket progress, polling fallback, interrupt, validation errors, out-of-memory errors, missing models and an unreachable server
 
 Scratch data goes to `backend/.test-tmp/` and is deleted after each suite.
+
+### End-to-end check with the real studio
+
+`scripts/e2e-studio.mjs` drives the studio's Generate panel in headless Chrome against a running backend. It checks generation, SSE progress, a masked edit with pixel preservation (on both server and canvas), accept, discard, cancel, API retry and the error messages. It needs local Chrome and `playwright-core`; the install skips the browser download and leaves `package.json` unchanged.
+
+```sh
+npm install --no-save --package-lock=false playwright-core
+# terminal 1 (repo root): npm start        terminal 2 (backend): MOCK_STEP_MS=250 npm start
+node scripts/e2e-studio.mjs                # main flows
+node scripts/e2e-studio.mjs failure        # with the backend started using MOCK_FAIL_RATE=1
+```
