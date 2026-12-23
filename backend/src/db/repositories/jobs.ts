@@ -35,6 +35,8 @@ export interface Job {
   maxAttempts: number;
   cancelRequested: boolean;
   retryOf: string | null;
+  /** Client key that makes POST /jobs safe to resend. */
+  requestId: string | null;
   error: JobError | null;
   createdAt: number;
   startedAt: number | null;
@@ -59,6 +61,7 @@ interface Row {
   max_attempts: number;
   cancel_requested: number;
   retry_of: string | null;
+  request_id: string | null;
   error_code: string | null;
   error_message: string | null;
   error_retryable: number | null;
@@ -85,6 +88,7 @@ const toJob = (r: Row): Job => ({
   maxAttempts: r.max_attempts,
   cancelRequested: r.cancel_requested === 1,
   retryOf: r.retry_of,
+  requestId: r.request_id,
   error: r.error_code ? { code: r.error_code, message: r.error_message ?? '', retryable: r.error_retryable === 1 } : null,
   createdAt: r.created_at,
   startedAt: r.started_at,
@@ -94,7 +98,7 @@ const toJob = (r: Row): Job => ({
 export type NewJob = Pick<
   Job,
   'id' | 'type' | 'provider' | 'prompt' | 'negativePrompt' | 'params' | 'inputAssetId' | 'maskAssetId' | 'clientRef' | 'maxAttempts' | 'retryOf'
->;
+> & { requestId?: string | null };
 
 export class JobRepository {
   private readonly db: Db;
@@ -106,8 +110,8 @@ export class JobRepository {
     this.db
       .prepare(
         `INSERT INTO jobs (id, type, status, provider, prompt, negative_prompt, params, input_asset_id,
-           mask_asset_id, client_ref, max_attempts, retry_of, created_at)
-         VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           mask_asset_id, client_ref, max_attempts, retry_of, request_id, created_at)
+         VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         j.id,
@@ -121,9 +125,28 @@ export class JobRepository {
         j.clientRef,
         j.maxAttempts,
         j.retryOf,
+        j.requestId ?? null,
         now,
       );
     return this.get(j.id)!;
+  }
+
+  findByRequestId(requestId: string): Job | undefined {
+    const row = this.db.prepare('SELECT * FROM jobs WHERE request_id = ?').get(requestId) as Row | undefined;
+    return row && toJob(row);
+  }
+
+  /** Remembers a requestId that was cancelled before its job existed. */
+  markRequestCanceled(requestId: string, now = Date.now()): void {
+    this.db.prepare('INSERT OR IGNORE INTO canceled_requests (request_id, created_at) VALUES (?, ?)').run(requestId, now);
+  }
+
+  isRequestCanceled(requestId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM canceled_requests WHERE request_id = ?').get(requestId) !== undefined;
+  }
+
+  deleteCanceledRequestsBefore(cutoff: number): number {
+    return Number(this.db.prepare('DELETE FROM canceled_requests WHERE created_at < ?').run(cutoff).changes);
   }
 
   get(id: string): Job | undefined {

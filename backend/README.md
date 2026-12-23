@@ -116,3 +116,5 @@ npm install --no-save --package-lock=false playwright-core
 node scripts/e2e-studio.mjs                # main flows
 node scripts/e2e-studio.mjs failure        # with the backend started using MOCK_FAIL_RATE=1
 ```
+
+`scripts/recovery.mjs` checks how the studio survives the backend going away. It runs its own mock backend on :8787 (stop yours first) and kills it mid-job for 3, 25, 60 and 125 seconds. Up to 120 seconds the studio shows "Reconnecting…" and the same job finishes. Past that the studio stops waiting, and the job is cancelled once the server is back. It also loses job-creation replies on purpose. One check confirms that no duplicate job appears. Another confirms that Cancel stops the creation retries and cancels the job the server made. A two-tab check has both tabs cancel during an outage and confirms that both decisions arrive. The script also covers queueing, cancel during upload, and resubmitting after a failure. It finishes by checking that no job is left running or holding an undecided result. The full run takes about 8 minutes; pass scenario names (`outage-25 queue`) to run a subset.

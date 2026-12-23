@@ -16,6 +16,9 @@ const params = z
   })
   .strict();
 
+const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/, 'Use 8-100 letters, digits, "-" or "_".');
+const requestParam = z.object({ requestId: requestIdSchema }).strict();
+
 const createJob = z
   .object({
     type: z.enum(['generate', 'edit']),
@@ -25,6 +28,7 @@ const createJob = z
     negativePrompt: z.string().trim().max(1000).optional(),
     params: params.optional(),
     clientRef: z.string().min(1).max(200).optional(),
+    requestId: requestIdSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -86,7 +90,15 @@ export function jobRoutes(ctx: AppContext): Router {
 
   router.post('/jobs', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
     const input = createJob.parse(req.body ?? {});
+    // A resent request returns its job (200) before any check that could refuse new work.
+    const replay = () => {
+      const existing = ctx.queue.findRequest(input);
+      if (existing) res.status(200).location(`/api/jobs/${existing.id}`).json(view(existing));
+      return existing;
+    };
+    if (replay()) return;
     await ctx.disk.check();
+    if (replay()) return; // an identical request may have finished during the await
     const job = ctx.queue.enqueue(input);
     res.status(202).location(`/api/jobs/${job.id}`).json(view(job));
   });
@@ -122,6 +134,13 @@ export function jobRoutes(ctx: AppContext): Router {
   router.post('/jobs/:id/cancel', (req, res) => {
     const job = ctx.queue.cancel(find(req).id);
     res.status(job.status === 'canceled' ? 200 : 202).json(view(job));
+  });
+
+  // For a client that sent POST /jobs but never saw the reply.
+  router.post('/jobs/requests/:requestId/cancel', rateLimit({ windowMs: 60_000, max: 120 }), (req, res) => {
+    const { requestId } = requestParam.parse(req.params);
+    const job = ctx.queue.cancelRequest(requestId);
+    res.json({ requestId, job: job && view(job) });
   });
 
   router.post('/jobs/:id/retry', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
