@@ -196,6 +196,22 @@ describe('failures and recovery', () => {
     }
   });
 
+  test('automatic retries wait for the back-off delay', async () => {
+    const srv = await startTestServer({ MOCK_FAIL_RATE: '1', JOB_MAX_ATTEMPTS: '2', RETRY_DELAY_MS: '300' });
+    try {
+      const job = await createJob(srv, { inputAssetId: await uploadSketch(srv) });
+      const { events } = await readSse(srv.url + job.eventsUrl);
+      assert.equal(events.find((e) => e.event === 'retrying')!.data.delayMs, 300);
+      const failed = await json(await srv.fetch(`/api/jobs/${job.id}`));
+      assert.equal(failed.status, 'failed');
+      // startedAt belongs to the second attempt, which had to wait out the delay.
+      const gap = Date.parse(failed.startedAt) - Date.parse(failed.createdAt);
+      assert.ok(gap >= 280, `second attempt started ${gap} ms after creation`);
+    } finally {
+      await srv.close();
+    }
+  });
+
   test('shutdown requeues the running job and a restart finishes it', async () => {
     const first = await startTestServer({ MOCK_STEP_MS: '300' });
     const job = await createJob(first, { inputAssetId: await uploadSketch(first) });

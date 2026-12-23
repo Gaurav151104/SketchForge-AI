@@ -101,6 +101,7 @@ export async function startTestServer(
     DATA_DIR: path.join(dir, 'data'),
     STORAGE_DIR: path.join(dir, 'storage'),
     MOCK_STEP_MS: '5',
+    RETRY_DELAY_MS: '0',
     ...env,
   });
   const ctx = await createContext(config, opts);

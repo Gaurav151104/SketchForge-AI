@@ -4,7 +4,7 @@ import type { AssetRepository } from '../db/repositories/assets.ts';
 import { TERMINAL, type Job, type JobError, type JobParams, type JobRepository, type JobType } from '../db/repositories/jobs.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
 import type { Logger } from '../lib/logger.ts';
-import { ProviderError, type ImageProvider } from '../providers/types.ts';
+import { ProviderError, sleep, type ImageProvider } from '../providers/types.ts';
 import type { EventBroker } from './eventBroker.ts';
 import type { JobRunner } from './runner.ts';
 
@@ -47,6 +47,9 @@ export class JobQueue {
   private current: { id: string; controller: AbortController } | null = null;
   private loop: Promise<void> | null = null;
   private stopped = true;
+  private stopSignal = new AbortController();
+  /** After a transient failure the worker pauses before the next attempt. */
+  private backoffUntil = 0;
 
   constructor(deps: {
     jobs: JobRepository;
@@ -171,11 +174,13 @@ export class JobQueue {
 
   start(): void {
     this.stopped = false;
+    this.stopSignal = new AbortController();
     this.kick();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.stopSignal.abort();
     this.current?.controller.abort(new JobAbort('shutdown'));
     await this.loop;
   }
@@ -195,6 +200,14 @@ export class JobQueue {
 
   private async drain(): Promise<void> {
     while (!this.stopped) {
+      const wait = this.backoffUntil - Date.now();
+      if (wait > 0) {
+        try {
+          await sleep(wait, this.stopSignal.signal);
+        } catch {
+          return;
+        }
+      }
       const [id] = this.jobs.queuedIds();
       if (!id) return;
       if (!this.jobs.claim(id)) continue;
@@ -270,8 +283,10 @@ export class JobQueue {
       error = { code: 'INTERNAL', message: 'The job failed unexpectedly.', retryable: false };
     }
     if (error.retryable && job.attempts < job.maxAttempts) {
+      const delayMs = this.config.RETRY_DELAY_MS * job.attempts;
+      this.backoffUntil = Date.now() + delayMs;
       this.jobs.requeue(id, { refundAttempt: false, error });
-      this.broker.publish(id, 'retrying', { attempt: job.attempts, maxAttempts: job.maxAttempts, error });
+      this.broker.publish(id, 'retrying', { attempt: job.attempts, maxAttempts: job.maxAttempts, delayMs, error });
       this.broker.publish(id, 'queued', { position: this.jobs.position(id) });
       return;
     }

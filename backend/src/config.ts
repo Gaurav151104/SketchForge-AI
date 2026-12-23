@@ -40,6 +40,7 @@ const schema = z
     MAX_QUEUE: z.coerce.number().int().min(1).max(500).default(20),
     JOB_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
     JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
+    RETRY_DELAY_MS: z.coerce.number().int().min(0).max(300_000).default(3000),
     JOB_RETENTION_DAYS: z.coerce.number().positive().default(7),
     UNUSED_ASSET_GRACE_HOURS: z.coerce.number().positive().default(24),
     MOCK_STEP_MS: z.coerce.number().int().min(0).max(60_000).default(200),
