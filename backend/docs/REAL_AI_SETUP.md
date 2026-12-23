@@ -63,19 +63,44 @@ Measured on the RTX 2050 (4 GB) laptop with 12 GB RAM, ComfyUI 0.49 and the prof
 
 | | Measured |
 | --- | --- |
-| Generation, 576 × 384, with ControlNet | 31 s (about 17 s loading models, 11 s sampling); 2.4 GB peak VRAM |
-| Masked sole edit (crop of about 1080 × 420 rendered at 576 × 224) | 10 s; 2.2 GB peak VRAM |
+| Generation, 576 × 384, with ControlNet | 16 to 19 s across five products (most of it loading models); 2.1 to 2.4 GB peak VRAM |
+| Generation, 768 × 512 (`COMFYUI_MAX_SIDE=768`) | 22 to 30 s; 2.2 to 2.3 GB peak VRAM |
+| Masked edit, restyle (default) | 13 to 23 s; 2.1 GB peak VRAM |
+| Masked edit, inpaint | 11 to 15 s; 2.4 GB peak VRAM |
 | VRAM between jobs | about 180 MB (models unloaded) |
 | SketchForge backend memory | about 90 MB idle (measured with the profile, ComfyUI not running) |
 | ComfyUI memory | several GB of system RAM with `--lowvram`. 12 GB total is tight alongside a browser. |
 
-The backend renders at most `COMFYUI_MAX_SIDE` px on the long side (576 in the profile) (`COMFYUI_MAX_SIDE`) and scales the result back to 1200 × 800 before compositing. Protected pixels are never touched, whatever the model returns.
+The backend renders generations at most `COMFYUI_MAX_SIDE` px on the long side (576 in the profile) and scales the result back to 1200 × 800 before compositing. Edit crops get the same pixel count as a full render (a long, thin selection such as a sole renders at about 760 × 296 instead of 576 × 224). Protected pixels are never touched, whatever the model returns.
+
+### Quality pipeline
+
+- **Sketch cleanup** (`params.cleanup`, on by default). Faint construction and perspective lines outside the drawing are removed before ControlNet sees the sketch; otherwise they come back as streaks or patterns in the background. The drawing is located from its strong strokes, so hatching and detail lines inside it are kept. Inputs that are not line drawings (photos) are passed through unchanged.
+- **Studio background** (`params.background`, `studio` by default). Sampling starts from a page that is white around the drawing and neutral grey inside it, so the background comes out plain without pulling the product toward white. `scene` lets the model choose a setting, as before. Inputs that are not line drawings always render as a scene.
+- **Restyle edits** (`params.editMode`, `restyle` by default). The base checkpoint redraws only the selection, guided by the lineart ControlNet on the Canny edges of the current design. Seams, panels and shading structure stay; colour and material follow the prompt. `inpaint` uses the inpainting checkpoint, which suits adding or removing parts but tends to copy the colours around the selection.
+- **Detail transfer** (`params.detail`, 0 by default). Restores a share of the original fine texture inside the selection after the render. The effect is small on renders this size and can ghost the old structure when the material changes, so it is opt-in.
+
+### Evaluation (five products, RTX 2050)
+
+Sneaker, car, headphones, chair and bag sketches with faint construction lines; seed 12518 for generation, 32504 for edits, 20 steps.
+
+| | Before (raw sketch, scene, inpaint edits) | After (defaults) |
+| --- | --- | --- |
+| Construction lines in the background | visible as streaks/patterns in 2 of 5 | none |
+| Plain background (σ of page luminance) | 27 to 75 | 0.3 to 4.7 (car 40: floor reflection) |
+| Sketch lines with a rendered edge within 3 px | 0.60 to 0.87 | 0.59 to 0.81 at 576; car 0.80 at 768 |
+| Colour edits that took (sole orange, body red, cushions tan, seat green, flap cognac) | 4 of 5 (car body stayed silver) | 5 of 5 |
+| Pixels changed outside the mask (25 edits) | 0 | 0 |
+
+768 × 512 fits in 4 GB but is not uniformly better: the car follows the sketch more closely, while the chair lost its open backrest and the sneaker changed colour layout. The profile stays at 576.
 
 ## 4. Tuning and troubleshooting
 
 - **CUDA out of memory.** The job fails with `PROVIDER_EXECUTION_FAILED` and a hint. In order, try: set `COMFYUI_MAX_SIDE=640` (or 512), lower `steps` in the studio, and start ComfyUI with `--novram` (much slower). Close other GPU users too, such as games and some browser tabs.
 - **Windows starts paging, or the laptop crawls.** Keep `COMFYUI_FREE_MEMORY_AFTER_JOB=true` (the profile default). ComfyUI then unloads the models after every job, and each job reloads them (adding roughly 5 to 20 seconds).
-- **An edit keeps the old colour.** The inpainting model copies the colours around the selection unless it runs at full denoise. Edits default to `strength` 1 and the backend weights the edit prompt (×1.3) for this reason. A `strength` below about 0.9 keeps the original colours.
+- **An edit keeps the old colour.** Use the default `editMode` `restyle`; the `inpaint` mode copies the colours around the selection (it changed nothing on a silver car body asked to turn red). Edits default to `strength` 1 and the edit prompt is weighted ×1.3. A `strength` below about 0.9 keeps the original colours in either mode.
+- **A large, uniform selection stays its old colour.** On a white bag, a cognac flap edit only coloured the flap edge in both modes. Generate the product closer to the target colour first, or select a smaller area.
+- **A dark product comes out pale, or the background is busy.** Check that the input is a line drawing on a light page; otherwise cleanup and the studio start are skipped. Set `background: scene` if you want a setting rather than a studio backdrop.
 - **ComfyUI crashes or restarts mid-job.** No action needed. The backend notices that ComfyUI no longer knows the prompt (`PROVIDER_LOST_JOB`), or that the connection dropped (`PROVIDER_UNAVAILABLE`). It then pauses the queue until ComfyUI answers again, for up to `PROVIDER_RECOVERY_WAIT_MS` (2 minutes in the profile), and retries the job once (`JOB_MAX_ATTEMPTS=2`). The studio shows a `retrying` event.
 - **Jobs time out.** `JOB_TIMEOUT_MS` is 15 minutes in the profile. A timeout usually means ComfyUI is paging heavily: see the two items above.
 - **Low disk.** Uploads and new jobs return 507 when free space drops below `MIN_FREE_DISK_MB`. Results you discard are deleted, and cleanup runs every hour.

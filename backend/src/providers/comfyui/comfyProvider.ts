@@ -11,6 +11,7 @@ import {
   type ProviderHealth,
   type ProviderOutput,
 } from '../types.ts';
+import { cleanSketch } from '../../services/sketchCleanup.ts';
 import { ComfyClient, ComfyUnavailableError, type ComfyHistoryEntry } from './client.ts';
 import { bindWorkflow, loadWorkflow, type BindingValue, type Workflow } from './workflow.ts';
 
@@ -59,6 +60,19 @@ export function renderSize(width: number, height: number, maxSide: number): { wi
   return { width: r(width), height: r(height) };
 }
 
+/**
+ * Render size for an edit crop: the same pixel count as a full 3:2 render at maxSide, so a long
+ * thin selection (a sole, a car body) gets as many pixels as a generation instead of being squeezed
+ * to maxSide on its long side. The long side is capped at 4/3 · maxSide, which SD 1.5 still
+ * composes well and which costs the same VRAM as a generation.
+ */
+export function editRenderSize(width: number, height: number, maxSide: number): { width: number; height: number } {
+  const budget = (maxSide * maxSide * 2) / 3;
+  const s = Math.min(Math.sqrt(budget / (width * height)), ((maxSide * 4) / 3) / Math.max(width, height));
+  const r = (v: number) => Math.max(64, Math.round((v * s) / 8) * 8);
+  return { width: r(width), height: r(height) };
+}
+
 function describeFailure(entry: ComfyHistoryEntry): string {
   for (const [type, data] of entry.status?.messages ?? []) {
     if (type === 'execution_interrupted') return 'ComfyUI interrupted the job.';
@@ -73,6 +87,35 @@ function failureMessage(exception: unknown): string {
     ? ' Try fewer steps, a smaller COMFYUI_MAX_SIDE, or start ComfyUI with --lowvram.'
     : '';
   return `ComfyUI failed: ${text}.${hint}`;
+}
+
+/** Grey for the drawing's region on the studio page: neutral, so it biases neither light nor dark products. */
+export const STUDIO_OBJECT_GREY = 128;
+
+/**
+ * The cleaned sketch (faint construction lines removed) and the studio start page at render size:
+ * white where the page is, neutral grey where the drawing is, softened at the edge. Both are null
+ * when the input does not look like a line drawing.
+ */
+export async function prepareSketch(
+  png: Buffer,
+  size: { width: number; height: number },
+): Promise<{ cleaned: Buffer | null; page: Buffer | null }> {
+  const { data, info } = await sharp(png).flatten({ background: '#ffffff' }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const { image, applied, object } = cleanSketch(data, info.width, info.height);
+  if (!applied || !object) return { cleaned: null, page: null };
+  const raw = { raw: { width: info.width, height: info.height, channels: 1 as const } };
+  const page = Buffer.alloc(info.width * info.height, 255);
+  for (let i = 0; i < page.length; i++) if (object[i]) page[i] = STUDIO_OBJECT_GREY;
+  return {
+    cleaned: await sharp(Buffer.from(image.buffer, image.byteOffset, image.byteLength), raw).png().toBuffer(),
+    page: await sharp(page, raw)
+      .blur(Math.max(1, Math.round(Math.max(info.width, info.height) / 150)))
+      .resize(size.width, size.height, { fit: 'fill' })
+      .toColourspace('srgb')
+      .png()
+      .toBuffer(),
+  };
 }
 
 /** Errors worth riding out while ComfyUI restarts or is briefly busy. */
@@ -93,14 +136,18 @@ export class ComfyUIProvider implements ImageProvider {
   private readonly opts: Required<Omit<ComfyOptions, 'workflowDir'>>;
   private readonly workflows: Workflow[];
   private readonly generateWf: Workflow;
+  private readonly studioWf: Workflow;
   private readonly inpaintWf: Workflow;
+  private readonly restyleWf: Workflow;
   private last: { at: string; ok: boolean; code?: string; message?: string; durationMs: number } | null = null;
 
   constructor(opts: ComfyOptions) {
     this.opts = { pollErrorToleranceMs: 15_000, lostJobGraceMs: 10_000, freeMemoryAfterJob: false, ...opts };
     this.generateWf = loadWorkflow('sketch-to-image', opts.workflowDir);
+    this.studioWf = loadWorkflow('sketch-to-image-studio', opts.workflowDir);
     this.inpaintWf = loadWorkflow('inpaint', opts.workflowDir);
-    this.workflows = [this.generateWf, this.inpaintWf];
+    this.restyleWf = loadWorkflow('restyle', opts.workflowDir);
+    this.workflows = [this.generateWf, this.studioWf, this.inpaintWf, this.restyleWf];
   }
 
   capabilities() {
@@ -225,34 +272,35 @@ export class ComfyUIProvider implements ImageProvider {
 
   async generate(req: GenerateRequest, ctx: ProviderContext): Promise<ProviderOutput> {
     const size = renderSize(req.width, req.height, this.opts.maxSide);
-    const image = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
+    const prepared = await prepareSketch(req.image, size);
+    const sketch = req.cleanup === false || !prepared.cleaned ? req.image : prepared.cleaned;
+    const image = await sharp(sketch).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
+    const common = { ...this.common(req), checkpoint: this.opts.checkpoint, controlnet: this.opts.controlnet };
+    // Studio needs to know where the drawing is. Without a recognisable drawing (a photo, say) it would
+    // only wash out the colours, so such inputs render as a scene.
+    const studio = req.background !== 'scene' && prepared.page !== null;
     return {
-      image: await this.execute(
-        this.generateWf,
-        {
-          ...this.common(req),
-          checkpoint: this.opts.checkpoint,
-          controlnet: this.opts.controlnet,
-          width: size.width,
-          height: size.height,
-        },
-        { image },
-        ctx,
-      ),
+      image: studio
+        ? await this.execute(this.studioWf, common, { image, page: prepared.page! }, ctx)
+        : await this.execute(this.generateWf, { ...common, width: size.width, height: size.height }, { image }, ctx),
     };
   }
 
   async edit(req: EditRequest, ctx: ProviderContext): Promise<ProviderOutput> {
-    const size = renderSize(req.width, req.height, this.opts.maxSide);
+    const size = editRenderSize(req.width, req.height, this.opts.maxSide);
     const image = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
     const mask = await sharp(req.mask).resize(size.width, size.height, { fit: 'fill', kernel: 'nearest' }).png().toBuffer();
+    const values = { ...this.common(req), prompt: emphasize(req.prompt) };
     return {
-      image: await this.execute(
-        this.inpaintWf,
-        { ...this.common(req), prompt: emphasize(req.prompt), checkpoint: this.opts.inpaintCheckpoint },
-        { image, mask },
-        ctx,
-      ),
+      image:
+        req.editMode === 'inpaint'
+          ? await this.execute(this.inpaintWf, { ...values, checkpoint: this.opts.inpaintCheckpoint }, { image, mask }, ctx)
+          : await this.execute(
+              this.restyleWf,
+              { ...values, checkpoint: this.opts.checkpoint, controlnet: this.opts.controlnet },
+              { image, mask },
+              ctx,
+            ),
     };
   }
 

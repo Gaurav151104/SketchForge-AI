@@ -17,6 +17,10 @@ export interface GenerationParams {
   steps: number;
   /** generate: ControlNet weight (silhouette adherence). edit: denoise strength. 0–1. */
   strength: number;
+  /** generate: clean the sketch before ControlNet (providers that do not use the sketch as lines may ignore it). */
+  cleanup?: boolean | undefined;
+  /** generate: 'studio' for a plain light background, 'scene' to let the model choose. */
+  background?: 'studio' | 'scene' | undefined;
 }
 
 export interface GenerateRequest extends GenerationParams {
@@ -29,6 +33,8 @@ export interface GenerateRequest extends GenerationParams {
 export interface EditRequest extends GenerateRequest {
   /** Single-channel PNG, same size as image: 255 editable, 0 protected. */
   mask: Buffer;
+  /** 'restyle' keeps the selection's structure and changes colour or material; 'inpaint' repaints it freely. */
+  editMode?: 'restyle' | 'inpaint' | undefined;
 }
 
 export interface ProviderOutput {

@@ -122,7 +122,7 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
     }
     const nodes = Object.entries(p.workflow);
     const load = nodes.find(([, n]) => n.class_type === 'LoadImage')![1];
-    const latent = nodes.find(([, n]) => n.class_type === 'EmptyLatentImage')?.[1];
+    const latent = nodes.find(([, n]) => n.class_type === 'EmptyLatentImage' || n.class_type === 'EmptyImage')?.[1];
     const [saveId] = nodes.find(([, n]) => n.class_type === 'SaveImage')!;
     const source = uploads.get(load.inputs.image)!;
     const meta = await sharp(source).metadata();

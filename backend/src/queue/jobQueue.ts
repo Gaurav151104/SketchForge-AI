@@ -31,6 +31,13 @@ export interface CreateJobInput {
 
 export const randomSeed = () => randomInt(0, 2 ** 32);
 
+/**
+ * Default share of the original fine texture restored inside an edit (see services/detailTransfer.ts).
+ * Off by default: on real renders the gain was small, and it can ghost the old structure when the
+ * material changes. Jobs can opt in with params.detail.
+ */
+export const DEFAULT_EDIT_DETAIL = 0;
+
 export const resultUrl = (job: Job) => (job.resultAssetId ? `/api/assets/${job.resultAssetId}` : null);
 
 /**
@@ -150,6 +157,9 @@ export class JobQueue {
         // Edits run on an inpainting model, which is trained for full denoise: below 1 the selection keeps
         // its old colours, so "make the sole orange" does little. The mask still holds the shape.
         strength: input.params?.strength ?? (input.type === 'edit' ? 1 : 0.75),
+        ...(input.type === 'generate'
+          ? { cleanup: input.params?.cleanup ?? true, background: input.params?.background ?? 'studio' }
+          : { detail: input.params?.detail ?? DEFAULT_EDIT_DETAIL, editMode: input.params?.editMode ?? 'restyle' }),
       },
       inputAssetId: input.inputAssetId,
       maskAssetId: input.maskAssetId ?? null,
