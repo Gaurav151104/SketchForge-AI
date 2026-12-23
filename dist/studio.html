@@ -8,12 +8,13 @@
     <link rel="stylesheet" href="base.css" />
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="material-lab.css" />
+    <link rel="stylesheet" href="workspace.css" />
     <script type="module" src="studio.mjs"></script>
   </head>
   <body>
     <header>
       <a class="brand" href="./"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
-      <div class="document"><span id="name">Untitled sketch</span><small id="saved"></small></div>
+      <div class="document"><span id="name">Untitled sketch</span><small id="saved" role="status"></small></div>
       <div class="actions">
         <button class="bare" id="recent">Projects</button>
         <button id="new" class="bare">New</button>
@@ -25,7 +26,7 @@
       </div>
     </header>
     <main>
-      <section class="workspace">
+      <section class="workspace" aria-label="Drawing workspace">
         <div class="toolbar">
           <div class="tools" role="group" aria-label="Tools">
             <button data-tool="pen" title="Pencil (P)" aria-label="Pencil" aria-pressed="true">
@@ -87,7 +88,7 @@
             <canvas id="stroke" width="1200" height="800" aria-hidden="true"></canvas>
             <div id="guide">
               <h1>Start with <em>a line.</em></h1>
-              <p>Draw a closed outline anywhere on the canvas.</p>
+              <p>Draw a closed outline or import a sketch.</p>
               <button id="sample">Try a lamp outline</button>
             </div>
             <div id="compare" hidden>
@@ -106,6 +107,7 @@
             <button id="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
             <button id="fit" title="Fit canvas (0)">Fit</button>
           </div>
+          <span class="dimensions">1200 × 800 px</span>
           <button id="versions" title="Save, compare or restore versions (V)">
             Versions <span id="count"></span>
           </button>
@@ -122,14 +124,22 @@
           </button>
         </div>
       </section>
-      <aside>
+      <aside aria-label="Design properties">
         <nav class="tabs" aria-label="Inspector">
           <button data-panel="finish" aria-pressed="true">Finish</button>
           <button data-panel="selection">Selection</button>
           <button data-panel="exchange">Exchange</button>
         </nav>
-        <button id="inspect" class="pill" disabled aria-haspopup="dialog">Clean sketch</button>
-        <button id="generate" class="pill dark" disabled aria-haspopup="dialog">Generate</button>
+        <div class="operations">
+          <button id="inspect" class="pill" disabled aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 16 12-13 6 6-11 12H8Zm6-6 6 6m-5 5h11"/></svg>
+            Clean sketch
+          </button>
+          <button id="generate" class="pill dark" disabled aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg>
+            Generate
+          </button>
+        </div>
         <section class="setting" id="tool-controls">
           <h3 id="tool">Pencil</h3>
           <label class="line"
@@ -182,7 +192,7 @@
           <button id="upload-file" class="wide" hidden>Download untouched upload</button>
         </section>
         <section class="setting panel" id="finish">
-          <h3>Finish</h3>
+          <h3>Surface finish</h3>
           <div class="finishes">
             <button data-material="satin" aria-pressed="true"><i></i>Satin</button>
             <button data-material="metal"><i></i>Metal</button>
@@ -206,7 +216,7 @@
     </main>
     <dialog id="clean-dialog" aria-labelledby="clean-title">
       <h3 id="clean-title">Clean sketch</h3>
-      <p>Convert the whole canvas to black and white. Applying clears the active selection and keeps saved masks.</p>
+      <p>Compare your original on the left with black and white line art on the right. Applying clears the active selection and keeps saved masks.</p>
       <canvas id="clean-preview" width="1200" height="800" aria-label="Original on left, cleaned strokes on right"></canvas>
       <label>Compare original and cleanup <input type="range" id="clean-split" min="0" max="100"></label>
       <div>
@@ -231,7 +241,8 @@
         </div>
         <div class="gen-tools">
           <strong id="gen-source"></strong>
-          <select id="gen-mode" aria-label="Generation mode">
+          <label for="gen-mode">Generation mode</label>
+          <select id="gen-mode">
             <option value="demo">Offline demo</option>
             <option value="server">Local backend</option>
           </select>

@@ -65,9 +65,15 @@ export function populate(doc, restore) {
       title.append(info);
     }
     button.textContent = 'Restore';
+    button.setAttribute('aria-label', 'Restore ' + label);
     button.onclick = () => restore(item);
     row.append(title, button);
     list.append(row);
+  }
+  if (!list.children.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'Save a version to compare future changes with this design.';
+    list.append(empty);
   }
   right.value = 'current';
   document.querySelector('#compare-pair').disabled = items.length < 2;

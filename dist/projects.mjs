@@ -58,7 +58,11 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
   const dialog = $('#drafts'),
     list = $('#list'),
     search = $('#search-projects');
-  const status = (text) => ($('#project-status').textContent = text);
+  function status(text, tone = 'success') {
+    const note = $('#project-status');
+    note.dataset.tone = tone;
+    note.textContent = text;
+  }
   let rows = [],
     working = false;
 
@@ -66,12 +70,13 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
     if (working) return;
     working = true;
     $('#project-controls').inert = true;
-    status('');
+    status('Working…', 'pending');
     try {
       await action();
     } catch (error) {
-      status(storageMessage(error));
+      status(storageMessage(error), 'error');
     } finally {
+      if ($('#project-status').dataset.tone === 'pending') status('');
       $('#project-controls').inert = false;
       working = false;
     }
@@ -86,7 +91,13 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
   function filter() {
     list.replaceChildren();
     const visible = matching(rows, search.value);
-    if (!visible.length) list.textContent = rows.length ? 'No matching projects.' : 'No saved projects yet.';
+    if (!visible.length) {
+      const empty = document.createElement('p');
+      empty.textContent = rows.length
+        ? 'No matching projects. Try a shorter name or clear the search.'
+        : 'No saved projects yet. Draw a line to start a project or restore a backup.';
+      list.append(empty);
+    }
     for (const row of visible) {
       const item = document.createElement('article');
       const link = document.createElement('button');
@@ -115,6 +126,8 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
         });
       item.append(link);
       const controls = document.createElement('div');
+      controls.setAttribute('role', 'group');
+      controls.setAttribute('aria-label', 'Actions for ' + row.name);
       const action = (label, handler) => {
         const b = document.createElement('button');
         b.textContent = label;
@@ -173,7 +186,7 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
     $('#backup').disabled = !doc.id;
     $('#retry').hidden = !writer().error;
     $('#current-project').textContent = doc.name;
-    if (writer().error) status(storageMessage(writer().error));
+    if (writer().error) status(storageMessage(writer().error), 'error');
     void usage();
     rows = await projects();
     filter();
@@ -207,7 +220,7 @@ export function projectLibrary({ current, writer, open, fresh, renamed, retry, n
     task(async () => {
       if (writer().error) throw Error('Retry saving before switching projects.');
       const { width, height } = current().image;
-      status('Validating backup…');
+      status('Validating backup…', 'pending');
       const restored = await restore(file, width, height);
       const saved = await saveDraft(copyOf(hydrate(restored), ' restored'), null);
       open(saved);

@@ -24,11 +24,13 @@ export function cleanupPanel(image) {
     stop();
     candidate = null;
     $('apply').disabled = true;
+    $('status').dataset.tone = 'pending';
     $('status').textContent = 'Checking strokes…';
     paint();
     timer = setTimeout(() => {
       const fail = () => {
         stop();
+        $('status').dataset.tone = 'error';
         $('status').textContent = 'Could not inspect this sketch. Your design is unchanged.';
       };
       try {
@@ -39,6 +41,7 @@ export function cleanupPanel(image) {
           if (data.error) return fail();
           stop();
           report = data;
+          $('status').dataset.tone = '';
           if (!data.bounds) {
             $('status').textContent = data.advice;
             return;
@@ -52,8 +55,10 @@ export function cleanupPanel(image) {
           }
           const same = pixels.every((v,i) => v === image.data[i]);
           $('apply').disabled = same;
-          $('status').textContent = data.closed + ' enclosed areas · ' + data.pairs.length +
-            ' possible gaps. ' + (same ? 'No pixel changes.' : data.advice);
+          const areas = data.closed === 1 ? '1 enclosed area' : data.closed + ' enclosed areas';
+          const gaps = data.pairs.length === 1 ? '1 possible gap' : data.pairs.length + ' possible gaps';
+          const summary = data.limited ? areas : areas + ' · ' + gaps;
+          $('status').textContent = summary + '. ' + (same ? 'No pixel changes.' : data.advice);
           paint();
         };
         const pixels = image.data.slice();

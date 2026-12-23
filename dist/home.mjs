@@ -23,6 +23,8 @@ for (const [id, { name, type }] of designs.entries()) {
     compare.dataset.id = id;
     for (const thumb of $('.thumbs').children) thumb.setAttribute('aria-pressed', thumb === button);
     $('#item-name').textContent = name;
+    $('#edit-study').textContent = 'Edit ' + name;
+    $('#edit-study').href = link.href;
     $('.number b').textContent = String(id + 1).padStart(2, '0');
     split.value = id === 0 ? 48 : 50;
     syncSplit();
@@ -55,12 +57,19 @@ function setMenu(open) {
   menu.classList.toggle('open', open);
   toggle.setAttribute('aria-expanded', open);
 }
-toggle.onclick = () => setMenu(!menu.classList.contains('open'));
+toggle.onclick = () => {
+  const open = !menu.classList.contains('open');
+  setMenu(open);
+  if (open) menu.querySelector('a').focus({ preventScroll: true });
+};
 document.addEventListener('click', (e) => {
   if (!toggle.contains(e.target)) setMenu(false);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') setMenu(false);
+  if (e.key === 'Escape' && menu.classList.contains('open')) {
+    setMenu(false);
+    toggle.focus();
+  }
 });
 
 const chapters = [...document.querySelectorAll('.chapter')];

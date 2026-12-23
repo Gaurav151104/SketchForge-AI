@@ -6,11 +6,15 @@ export function generatePanel(doc, commit, hint) {
   const $ = id => document.getElementById('gen-' + id);
   const modal = $('dialog'), base = doc.image, mask = doc.mask.some(Boolean) ? doc.mask : null;
   let controller, job, result, label, locked = false;
-  const notify = message => $('state').textContent = message;
+  function notify(message, tone = '') {
+    $('state').dataset.tone = tone;
+    $('state').textContent = message;
+  }
   const show = frame => $('image').getContext('2d').putImageData(frame, 0, 0);
   const server = () => $('mode').value === 'server';
   const controls = () => {
     const pending = Boolean(controller);
+    $('image').setAttribute('aria-busy', String(pending || locked));
     $('mode').disabled = pending || !!result || locked;
     $('settings').disabled = $('mode').disabled;
     $('start').hidden = pending || !!result;
@@ -66,7 +70,10 @@ export function generatePanel(doc, commit, hint) {
       if (input.value !== '') params[key] = input.valueAsNumber;
     }
     const prompt = $('prompt').value.trim();
-    if (server() && !prompt) return notify('Enter a prompt first.');
+    if (server() && !prompt) {
+      $('prompt').focus();
+      return notify('Enter a prompt first.', 'error');
+    }
     controller = new AbortController();
     const {signal} = controller;
     controls();
@@ -89,7 +96,7 @@ export function generatePanel(doc, commit, hint) {
       signal.throwIfAborted();
       result = new ImageData(pixels,base.width,base.height);
       show(result);
-      notify('Review the preview. Your canvas is unchanged until you accept.');
+      notify('Review the preview. Your canvas is unchanged until you accept.', 'success');
     } catch (error) {
       let message = signal.aborted ? 'Stopped. Canvas unchanged.' :
         error.message === 'Failed to fetch' ? 'Local server unavailable. Start the backend or use Demo.' : error.message;
@@ -102,7 +109,7 @@ export function generatePanel(doc, commit, hint) {
         catch { message += ' Could not discard job ' + job + '.'; }
       }
       job = null;
-      notify(message);
+      notify(message, signal.aborted ? '' : 'error');
     } finally { controller = null; controls(); }
   };
   async function resolve(accept) {
@@ -123,7 +130,7 @@ export function generatePanel(doc, commit, hint) {
         modal.close();
       } else reset();
     } catch (err) {
-      notify('Could not save decision. ' + err.message + ' Retry, or close to leave this job undecided.');
+      notify('Could not save decision. ' + err.message + ' Retry, or close to leave this job undecided.', 'error');
     } finally {
       locked = false;
       controls();

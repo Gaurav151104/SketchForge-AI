@@ -1014,7 +1014,6 @@ dialog p,
   }
 }
 
-#generate {width:100%;margin-top:16px}
 #gen-dialog {width:min(960px,96vw);max-height:94dvh;color:var(--ink)}
 #gen-dialog .gen-row {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 #gen-close {font-size:26px;min-width:36px}
@@ -1035,8 +1034,6 @@ dialog p,
   #gen-image {max-height:32vh;object-fit:contain;background:white}
 }
 
-#inspect {width:100%;margin-top:12px;border:1px solid currentColor}
-#inspect + #generate {margin-top:8px}
 #clean-dialog {width:min(820px,95vw);max-height:94dvh;overflow:auto}
 #clean-dialog > div {display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
 #clean-dialog label {display:flex;align-items:center;gap:6px;font-size:13px}
