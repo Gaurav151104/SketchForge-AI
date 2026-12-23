@@ -253,9 +253,9 @@
         </div>
       </div>
     </dialog>
-    <dialog id="timeline">
+    <dialog id="timeline" aria-labelledby="timeline-title">
       <form method="dialog">
-        <h3>Design versions</h3>
+        <h3 id="timeline-title">Design versions</h3>
         <button class="bare" aria-label="Close">×</button>
       </form>
       <p>Restoring keeps the other versions. Save a new branch after editing.</p>
@@ -267,7 +267,7 @@
       </div>
       <button id="compare-pair" class="pill dark">Compare versions</button>
     </dialog>
-    <dialog id="naming">
+    <dialog id="naming" aria-labelledby="name-title">
       <form>
         <h3 id="name-title"></h3>
         <input id="part-name" aria-label="Name" maxlength="42" required autocomplete="off" />
@@ -277,9 +277,9 @@
         </div>
       </form>
     </dialog>
-    <dialog id="shortcuts">
+    <dialog id="shortcuts" aria-labelledby="shortcuts-title">
       <form method="dialog">
-        <h3>Shortcuts</h3>
+        <h3 id="shortcuts-title">Shortcuts</h3>
         <button class="bare" aria-label="Close">×</button>
       </form>
       <p>

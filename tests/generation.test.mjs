@@ -95,3 +95,24 @@ test('unavailable or remote providers receive no files',async t=>{
   }
   assert.equal(calls.mock.callCount(),2);
 });
+
+test('late cancellation discards only an undecided successful preview', async t => {
+  const calls = [];
+  let state = {status:'succeeded', decision:null};
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    calls.push([opts.method, new URL(url).pathname]);
+    if (url.endsWith('/cancel')) return Response.json({error:{code:'JOB_FINISHED'}},{status:409});
+    if (url.endsWith('/discard')) return new Response(null,{status:204});
+    return Response.json(state);
+  });
+  await decision('abc','cancel');
+  assert.deepEqual(calls, [
+    ['POST','/api/jobs/abc/cancel'], ['GET','/api/jobs/abc'], ['POST','/api/jobs/abc/discard']
+  ]);
+  calls.length = 0;
+  state = {status:'failed'};
+  await decision('abc','cancel');
+  state = {status:'succeeded', decision:'accepted'};
+  await assert.rejects(decision('abc','cancel'), {code:'JOB_FINISHED'});
+  assert.equal(calls.some(([,path]) => path.endsWith('/discard')), false);
+});

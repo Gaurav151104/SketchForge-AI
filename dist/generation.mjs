@@ -20,7 +20,10 @@ export async function request(path, signal, body, binary = false) {
   });
   if (!response.ok) {
     const info = await response.json().catch(() => null);
-    throw Error(info?.error?.message || 'Local API returned ' + response.status);
+    const error = Error(info?.error?.message || 'Local API returned ' + response.status);
+    error.status = response.status;
+    error.code = info?.error?.code;
+    throw error;
   }
   if (binary) return response.blob();
   const text = await response.text();
@@ -29,7 +32,15 @@ export async function request(path, signal, body, binary = false) {
 
 export function decision(id, action) {
   if (!['cancel','accept','discard'].includes(action)) throw Error('Invalid job action.');
-  return request('/jobs/' + pathID(id) + '/' + action, null, {});
+  const path = '/jobs/' + pathID(id);
+  return request(path + '/' + action, null, {}).catch(async error => {
+    // Completion can win the race between pressing Cancel and the API receiving it.
+    if (action !== 'cancel' || error.status !== 409 || error.code !== 'JOB_FINISHED') throw error;
+    const job = await request(path, null);
+    if (job.status === 'succeeded' && !job.decision) return decision(id, 'discard');
+    if (['failed', 'canceled'].includes(job.status) || job.decision === 'discarded') return job;
+    throw error;
+  });
 }
 
 // Offline previews have already applied feathering. Enforce the hard boundary again.

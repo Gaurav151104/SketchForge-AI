@@ -135,7 +135,7 @@ h1 em span {
 }
 .dots {
   position: absolute;
-  inset: -10% -6% -1% -8%;
+  inset: -10% -3% -1% -8%;
   background: radial-gradient(#655e4d40 0.85px, transparent 1px) center/19px 19px;
   mask-image: radial-gradient(ellipse closest-side, #000 40%, transparent);
   pointer-events: none;
