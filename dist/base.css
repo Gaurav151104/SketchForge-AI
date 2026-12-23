@@ -1,0 +1,262 @@
+@font-face {
+  font-family: Inter;
+  src: url(fonts/Inter_400Regular.woff);
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url(fonts/Inter_700Bold.woff);
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Display;
+  src: url(fonts/DMSans_700Bold.woff);
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Mono;
+  src: url(fonts/DMMono_400Regular.woff);
+  font-display: swap;
+}
+@font-face {
+  font-family: SerifDisplay;
+  src: url(fonts/Fraunces_400Regular_Italic.woff);
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: Hand;
+  src: url(fonts/Caveat_400Regular.woff);
+  font-display: swap;
+}
+:root {
+  --paper: #f9f8f4;
+  --ink: #191917;
+  --orange: #fa541f;
+  --muted: #565654;
+  --line: #dad9d4;
+  --mono: Mono, monospace;
+  --bar: 86px;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p,
+figure {
+  margin: 0;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1rem/1.55 Inter,
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  accent-color: var(--orange);
+}
+button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 3px solid #177cd1;
+  outline-offset: 4px;
+}
+[hidden] {
+  display: none !important;
+}
+button svg,
+.pill svg,
+.bare svg {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.wrap {
+  width: min(88%, 1600px);
+  margin-inline: auto;
+}
+.brand,
+.pill,
+.bare,
+.tag {
+  display: inline-flex;
+  align-items: center;
+}
+.brand {
+  letter-spacing: -0.065em;
+  line-height: 1;
+  font:
+    700 1.53rem/1 Display,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+}
+.brand img {
+  width: 1.55em;
+  margin-right: 0.32em;
+}
+.brand sup {
+  font:
+    700 0.49em/1 Inter,
+    sans-serif;
+  letter-spacing: -0.04em;
+  align-self: flex-start;
+  margin: 0.19em 0 0 0.26em;
+}
+.pill,
+.bare {
+  justify-content: center;
+  gap: 0.65em;
+  font-size: 0.94rem;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.pill {
+  height: 48px;
+  padding: 0 1.6em;
+  border-radius: 40px;
+  transition:
+    transform 0.25s,
+    background 0.25s;
+  white-space: nowrap;
+}
+.pill:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.dark {
+  background: var(--ink);
+  color: #fff;
+}
+.dark:hover {
+  background: #383836;
+}
+.orange {
+  background: var(--orange);
+  color: white;
+}
+.orange:hover {
+  background: #e34412;
+}
+.tag {
+  gap: 13px;
+  font: 400 0.79rem/1.2 var(--mono);
+  letter-spacing: 0.095em;
+  text-transform: uppercase;
+}
+.tag:before {
+  content: '';
+  width: 32px;
+  height: 2px;
+  background: var(--orange);
+}
+h1,
+h2 {
+  font-family: Display, Inter, Arial, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.076em;
+  line-height: 1;
+}
+h1 em,
+h2 em {
+  font-family: SerifDisplay, Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.085em;
+}
+p {
+  color: var(--muted);
+  letter-spacing: -0.025em;
+  line-height: 1.6;
+}
+.photo,
+.drawing {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.photo {
+  background-image: url(assets/shoe.webp);
+}
+.drawing {
+  background-image: url(assets/sketch.webp);
+}
+[data-id='1'] :is(.photo, .drawing),
+[data-id='2'] :is(.photo, .drawing) {
+  background-size: 200% 200%;
+  background-image: url(assets/pairs.webp);
+}
+[data-id='1'] .photo {
+  background-position: right top;
+}
+[data-id='2'] .photo {
+  background-position: right bottom;
+}
+[data-id='2'] .drawing {
+  background-position: left bottom;
+}
+::selection {
+  background: #ffccae;
+  color: #151514;
+}
+@media (max-width: 800px) {
+  :root {
+    --bar: 70px;
+  }
+  .brand {
+    font-size: 1.28rem;
+  }
+  .pill {
+    height: 43px;
+    padding: 0 1.28em;
+    font-size: 0.88rem;
+  }
+  .tag {
+    font-size: 0.75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:after,
+  *:before {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

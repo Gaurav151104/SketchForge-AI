@@ -1,0 +1,14 @@
+{
+  "name": "sketchforge-ai",
+  "version": "0.1.0",
+  "description": "A local product sketching and material exploration studio.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

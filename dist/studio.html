@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Studio — SketchForge AI</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="studio.css" />
+    <script type="module" src="studio.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
+      <div class="document"><span id="name">Untitled sketch</span><small id="saved"></small></div>
+      <div class="actions">
+        <button class="bare" id="recent">Recent</button>
+        <button id="new" class="bare">New</button>
+        <button id="import" class="bare">Import</button>
+        <input hidden type="file" accept="image/jpeg,image/png,image/webp" id="image" />
+        <button id="export" class="pill dark">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>Export PNG
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="workspace">
+        <div class="toolbar">
+          <div class="tools" role="group" aria-label="Tools">
+            <button data-tool="pen" title="Pencil (P)" aria-label="Pencil" aria-pressed="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M4 16 16.7 3.3a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8 20l-5 1zM14.8 5.2l4 4M4 16l4 4"
+                />
+              </svg>
+            </button>
+            <button data-tool="ellipse" title="Ellipse (O)" aria-label="Ellipse">
+              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="8" /></svg>
+            </button>
+            <button data-tool="box" title="Rounded rectangle (R)" aria-label="Rounded rectangle">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /></svg>
+            </button>
+            <button data-tool="erase" title="Eraser (E)" aria-label="Eraser">
+              <svg viewBox="0 0 24 24"><path d="m4 16 11-13 7 6-10 12H9ZM9 10l7 6m-6 5h11" /></svg>
+            </button>
+            <i></i>
+            <button data-tool="mask" title="Selection brush (B)" aria-label="Selection brush">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9.5" stroke-dasharray="2 3" />
+                <circle cx="12" cy="12" r="5" stroke="none" fill="currentColor" />
+              </svg>
+            </button>
+            <button data-tool="pick" title="Select similar colors (W)" aria-label="Select similar colors">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="m3 18 11-11 3 3L6 21zm8-8 3 3M6 3v5m-2.5-2.5h5M19 13v5m-2.5-2.5h5M19 2v4m-2-2h4"
+                />
+              </svg>
+            </button>
+          </div>
+          <div class="tools">
+            <button id="undo" title="Undo" aria-label="Undo" disabled>
+              <svg viewBox="0 0 24 24"><path d="m9 5-6 6 6 6M3 11h11q7 0 7 8" /></svg>
+            </button>
+            <button id="redo" title="Redo" aria-label="Redo" disabled>
+              <svg viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10q-7 0-7 8" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="board-frame">
+          <div id="board">
+            <canvas id="canvas" width="1200" height="800" aria-label="Drawing canvas"></canvas>
+            <canvas id="mask" width="1200" height="800" aria-hidden="true"></canvas>
+            <div id="guide">
+              <h1>Start with <em>a line.</em></h1>
+              <p>Draw a closed outline anywhere on the canvas.</p>
+              <button id="sample">Try a lamp outline</button>
+            </div>
+            <div id="compare" hidden>
+              <canvas id="before" width="1200" height="800"></canvas>
+              <div class="divider"></div>
+              <span>Before</span><span>After</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
+            </div>
+          </div>
+        </div>
+        <div class="status">
+          <span id="hint" role="status">Draw a closed outline, then choose a material.</span>
+          <button id="toggle" disabled aria-pressed="false" class="bare">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 2v20M8 9v6m-3-3v3"
+              /></svg
+            >Compare
+          </button>
+        </div>
+      </section>
+      <aside>
+        <div class="setting">
+          <h3 id="tool">Pencil</h3>
+          <label class="line"
+            ><span id="size-label">Stroke width</span><output for="size" id="measure">5 px</output></label
+          >
+          <input type="range" aria-labelledby="size-label" id="size" min="2" max="48" value="5" />
+          <div class="choices">
+            <button id="brush" class="select-mode">Brush select</button>
+            <button id="wand" class="select-mode">Color select</button>
+          </div>
+          <button id="clear" hidden>Clear selection</button>
+        </div>
+        <div class="setting">
+          <h3>Finish</h3>
+          <div class="finishes">
+            <button data-material="satin" aria-pressed="true"><i></i>Satin</button>
+            <button data-material="metal"><i></i>Metal</button>
+            <button data-material="fabric"><i></i>Fabric</button>
+            <button data-material="tint"><i></i>Tint</button>
+          </div>
+          <div class="line"><span>Color</span><label class="hex" for="custom">#FA541F</label></div>
+          <div class="swatches">
+            <input
+              type="color"
+              id="custom"
+              value="#fa541f"
+              title="Custom color"
+              aria-label="Custom color"
+            />
+          </div>
+          <button id="apply" class="pill orange" disabled>Render sketch</button>
+          <p id="info">Local AI shading works best on simple, closed shapes.</p>
+        </div>
+        <div class="setting studies">
+          <h3>Example designs</h3>
+          <div id="examples"></div>
+          <p>These examples use pre-rendered artwork. Select a detail to recolor it.</p>
+        </div>
+      </aside>
+    </main>
+    <dialog id="drafts" aria-labelledby="recent-title">
+      <form method="dialog">
+        <h3 id="recent-title">Recent designs</h3>
+        <button aria-label="Close" class="bare">×</button>
+      </form>
+      <p>The last five designs are saved in this browser. Export a PNG to keep a copy.</p>
+      <div id="list"></div>
+    </dialog>
+  </body>
+</html>
