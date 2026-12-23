@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { protectedResult, demoPixels, request, decision, generateLocal } from '../dist/generation.mjs';
+
+const image = {width:2,height:1,data:Uint8ClampedArray.of(12,22,66,255,87,25,88,255)};
+const mask = Uint8Array.of(0,255);
+
+test('server edit keeps exterior and uses the already feathered interior unchanged', () => {
+  const candidate = {...image,data:new Uint8ClampedArray(8).fill(255)};
+  const out = protectedResult(image,candidate,mask);
+  assert.deepEqual([...out],[12,22,66,255,255,255,255,255]);
+  assert.equal(image.data[4],87);
+  assert.throws(()=>protectedResult(image,image,mask), /No pixels/);
+  assert.throws(()=>protectedResult(image,{...candidate,width:1},mask), /dimensions/);
+});
+
+test('offline tint previews only the selected area', () => {
+  const data = demoPixels(image,mask,[255,0,0]);
+  assert.deepEqual(data.slice(0,4),image.data.slice(0,4));
+  assert.notDeepEqual(data.slice(4),image.data.slice(4));
+});
+
+test('decisions use loopback only and propagate API errors', async t => {
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    calls.push([url,opts.method]);
+    if(url.endsWith('status')) return Response.json({error:{message:'Unavailable'}},{status:503});
+    return new Response(null,{status:204});
+  });
+  for(const a of ['cancel','accept','discard']) await decision('a12',a);
+  assert.deepEqual(calls,['cancel','accept','discard'].map(a=>['http://127.0.0.1:8787/api/jobs/a12/'+a,'POST']));
+  assert.throws(()=>decision('../x','accept'));
+  await assert.rejects(request('/status'),/Unavailable/);
+});
+
+test('an unknown provider cannot receive artwork',async t=>{
+  const seen = [];
+  t.mock.method(globalThis,'fetch',async url=>{
+    seen.push(url);
+    return Response.json({provider:'unsupported'});
+  });
+  await assert.rejects(generateLocal({signal:new AbortController().signal}),/Unsupported/);
+  assert.equal(seen.length,1);
+});

@@ -7,6 +7,7 @@
     <link rel="icon" href="assets/mark.svg" />
     <link rel="stylesheet" href="base.css" />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="material-lab.css" />
     <script type="module" src="studio.mjs"></script>
   </head>
   <body>
@@ -127,6 +128,7 @@
           <button data-panel="selection">Selection</button>
           <button data-panel="exchange">Exchange</button>
         </nav>
+        <button id="generate" class="pill dark" disabled aria-haspopup="dialog">Generate</button>
         <section class="setting" id="tool-controls">
           <h3 id="tool">Pencil</h3>
           <label class="line"
@@ -188,6 +190,7 @@
           <div class="swatches">
             <input type="color" id="custom" value="#fa541f" title="Custom color" aria-label="Custom color" />
           </div>
+          <button id="open-lab" aria-haspopup="dialog" disabled>Material Lab</button>
           <button id="apply" class="pill orange" disabled>Render sketch</button>
           <p id="info">Local AI shading works best on simple, closed shapes.</p>
         </section>
@@ -198,6 +201,34 @@
         </div>
       </aside>
     </main>
+    <dialog id="gen-dialog" aria-labelledby="gen-title">
+      <div class="gen-row">
+        <h3 id="gen-title">Generate</h3>
+        <button id="gen-close" aria-label="Close generation">×</button>
+      </div>
+      <div class="gen-layout">
+        <div>
+          <canvas id="gen-image" width="1200" height="800" aria-label="Generation preview"></canvas>
+          <div class="gen-row"><span id="gen-scope"></span><button id="gen-before" hidden>Show original</button></div>
+        </div>
+        <div class="gen-tools">
+          <strong id="gen-source"></strong>
+          <select id="gen-mode" aria-label="Generation mode">
+            <option value="demo">Offline demo</option>
+            <option value="server">Local backend</option>
+          </select>
+          <fieldset id="gen-settings">
+            <label id="gen-color-wrap">Preview colour<input id="gen-color" type="color" value="#355bbf"></label>
+            <label id="gen-prompt-wrap" hidden>Prompt<textarea id="gen-prompt" maxlength="1000" rows="5"></textarea></label>
+          </fieldset>
+          <div id="gen-state" role="status"></div>
+          <button class="pill orange" id="gen-start">Preview demo</button>
+          <button class="pill dark" id="gen-cancel" hidden>Cancel</button>
+          <button class="pill dark" id="gen-accept" hidden>Accept result</button>
+          <button id="gen-discard" hidden>Discard</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="timeline">
       <form method="dialog">
         <h3>Design versions</h3>

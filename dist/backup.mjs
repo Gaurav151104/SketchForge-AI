@@ -51,6 +51,7 @@ export async function backup(doc) {
     image: await frame(doc.image),
     original: await frame(doc.original),
     before: await frame(doc.before),
+    reference: await frame(doc.reference),
     mask: append(packMask(doc.mask)),
     parts: doc.parts.map((p) => ({ name: p.name, feather: p.feather, mask: append(packMask(p.mask)) })),
     versions: doc.versions.map((v) => ({
@@ -139,6 +140,8 @@ export async function restore(file, width, height) {
   const image = await frame(m.image);
   const original = m.original === 0 ? null : await frame(m.original);
   const before = m.before === 0 ? null : await frame(m.before);
+  // Earlier SF01 backups have no separate design-sheet reference.
+  const reference = m.reference === undefined || m.reference === 0 ? null : await frame(m.reference);
   const mask = await maskOf(m.mask);
   const parts = [],
     versions = [];
@@ -176,6 +179,7 @@ export async function restore(file, width, height) {
     image,
     original,
     before,
+    reference,
     mask,
     parts,
     versions,

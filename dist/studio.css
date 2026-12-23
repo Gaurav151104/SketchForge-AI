@@ -1013,3 +1013,24 @@ dialog p,
     display: none;
   }
 }
+
+#generate {width:100%;margin-top:16px}
+#gen-dialog {width:min(960px,96vw);max-height:94dvh;color:var(--ink)}
+#gen-dialog .gen-row {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#gen-close {font-size:26px;min-width:36px}
+.gen-layout {display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;margin-top:18px}
+#gen-image {display:block;position:static;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+#gen-before {text-decoration:underline;text-underline-offset:3px}
+#gen-source {font:14px var(--mono);text-transform:uppercase}
+.gen-tools {display:flex;flex-direction:column;gap:14px}
+.gen-tools fieldset {min-width:0;padding:0;border:none;margin:0}
+.gen-tools :is(select,textarea,input) {display:block;background:white;padding:10px;border:1px solid var(--line);width:100%;border-radius:8px}
+.gen-tools textarea {resize:vertical;margin-top:6px}
+#gen-color {height:48px;padding:4px;margin-top:6px;cursor:pointer}
+#gen-state,#gen-scope {font-size:14px;line-height:1.5;color:#52524c;overflow-wrap:anywhere}
+#gen-state {margin-bottom:auto}
+@media(max-width:740px){
+  #gen-dialog {padding:15px}
+  .gen-layout {grid-template-columns:1fr;gap:14px}
+  #gen-image {max-height:32vh;object-fit:contain;background:white}
+}
