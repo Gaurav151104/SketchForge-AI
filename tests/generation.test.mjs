@@ -256,36 +256,93 @@ test('job creation is resent with one requestId, so the outage creates one job',
   assert.ok(log.includes('Mock · no AI · Reconnecting to local server… 0 s'), log.join(' | '));
 });
 
-test('cancel while creation is reconnecting cancels the job once the server answers', async t => {
-  t.mock.timers.enable({apis:['setTimeout','Date']});
-  fakeCanvas(t);
-  let up = false;
-  const posts = [];
+// Fake POST /jobs server for the creation tests: `jobs` handles each POST, `cancels` each cancel by requestId.
+function creationServer(t, {jobs, cancels = () => Response.json({job:null})}) {
+  const seen = {bodies: [], cancels: []};
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const path = new URL(url).pathname;
     if (path === '/api/status') return Response.json(status);
     if (path === '/api/assets') return Response.json({id:'in2'}, {status:201});
-    if (!up) offline();
-    posts.push(path);
-    if (path === '/api/jobs') return Response.json({id:'job2'}, {status:202});
+    if (path === '/api/jobs') { seen.bodies.push(JSON.parse(opts.body)); return jobs(opts); }
+    const requestId = /^\/api\/jobs\/requests\/([^/]+)\/cancel$/.exec(path)?.[1];
+    if (requestId) { seen.cancels.push(requestId); return cancels(requestId); }
     return Response.json({status:'canceled'});
   });
+  return seen;
+}
+const startLocal = (signal, log = [], started = () => {}) =>
+  generateLocal({image, prompt:'lamp', params:{}, notify: line => log.push(line), started, signal})
+    .then(() => null, error => error);
+
+test('cancel while creation is reconnecting stops the retries and cancels by requestId', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  let up = false;
+  const seen = creationServer(t, {jobs: offline, cancels: () => (up ? Response.json({job:{id:'job3', status:'canceled'}}) : offline())});
   const ac = new AbortController();
   const log = [];
   let started;
-  const outcome = generateLocal({image, prompt:'lamp', params:{}, notify: line => log.push(line),
-    started: id => { started = id; }, signal: ac.signal}).then(() => null, error => error);
+  const outcome = startLocal(ac.signal, log, id => { started = id; });
   await advance(t, 3000);
   ac.abort();
   assert.equal((await outcome).name, 'AbortError');
-  const shown = log.length;
+  const attempts = seen.bodies.length, shown = log.length;
+  assert.ok(attempts >= 3, 'creation was retried before Cancel');
+  const requestId = seen.bodies[0].requestId;
+  assert.deepEqual(pendingDecisions(), [[requestId, 'cancel-request']]);
   up = true;
-  await advance(t, 3000);
-  assert.equal(started, undefined);
-  assert.deepEqual(pendingDecisions(), [['job2', 'cancel']]);
-  assert.equal(log.length, shown, 'no status after Cancel');
   await advance(t, 6000);
-  assert.deepEqual(posts, ['/api/jobs', '/api/jobs/job2/cancel']);
+  assert.equal(seen.bodies.length, attempts, 'no creation retries after Cancel');
+  assert.equal(log.length, shown, 'no status after Cancel');
+  assert.equal(started, undefined);
+  assert.equal(seen.cancels.at(-1), requestId);
+  assert.deepEqual(pendingDecisions(), []);
+});
+
+test('cancel with the creation request in flight aborts it and cancels by requestId at once', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  let aborted = false;
+  const seen = creationServer(t, {jobs: opts => new Promise((_, reject) =>
+    opts.signal.addEventListener('abort', () => { aborted = true; reject(opts.signal.reason); }))});
+  const ac = new AbortController();
+  const outcome = startLocal(ac.signal);
+  await advance(t, 500);
+  assert.equal(seen.bodies.length, 1);
+  ac.abort();
+  assert.equal((await outcome).name, 'AbortError');
+  assert.equal(aborted, true, 'the POST was aborted');
+  await advance(t, 250);
+  assert.deepEqual(seen.cancels, [seen.bodies[0].requestId]);
+  assert.deepEqual(pendingDecisions(), []);
+  assert.equal(seen.bodies.length, 1);
+});
+
+test('a creation the server answered with an error needs no cancellation', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  const seen = creationServer(t, {jobs: () => Response.json({error:{code:'QUEUE_FULL', message:'The queue is full.'}}, {status:409})});
+  const outcome = startLocal(new AbortController().signal);
+  await advance(t, 500);
+  assert.match((await outcome).message, /queue is full/);
+  await advance(t, 6000);
+  assert.deepEqual(seen.cancels, []);
+  assert.deepEqual(pendingDecisions(), []);
+});
+
+test('giving up on creation after 120 s still cancels by requestId when the server returns', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  let up = false;
+  const seen = creationServer(t, {jobs: offline, cancels: () => (up ? Response.json({job:null}) : offline())});
+  const outcome = startLocal(new AbortController().signal);
+  await advance(t, 121000, 1000);
+  assert.equal((await outcome).code, 'SERVER_UNREACHABLE');
+  const attempts = seen.bodies.length;
+  assert.deepEqual(pendingDecisions(), [[seen.bodies[0].requestId, 'cancel-request']]);
+  up = true;
+  await advance(t, 6000);
+  assert.equal(seen.bodies.length, attempts);
   assert.deepEqual(pendingDecisions(), []);
 });
 
@@ -312,11 +369,25 @@ test('queued decisions are kept through outages and dropped once settled or moot
   assert.deepEqual(pendingDecisions(), []);
 });
 
+class FakeStorage {
+  #items = new Map();
+  get length() { return this.#items.size; }
+  key(i) { return [...this.#items.keys()][i] ?? null; }
+  getItem(k) { return this.#items.has(k) ? this.#items.get(k) : null; }
+  setItem(k, v) { this.#items.set(k, String(v)); }
+  removeItem(k) { this.#items.delete(k); }
+  dump() { return Object.fromEntries(this.#items); }
+}
+const PREFIX = 'sketchforge.pendingJobDecision:';
+
 test('decisions saved before a reload are sent when the studio opens again', async t => {
   t.mock.timers.enable({apis:['setTimeout','Date']});
-  const key = 'sketchforge.pendingJobDecisions';
-  const store = new Map([[key, JSON.stringify([['old1','discard'], ['../bad','cancel'], ['old2','accept']])]]);
-  globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)};
+  const store = new FakeStorage();
+  store.setItem(PREFIX + 'old1', 'discard');
+  store.setItem(PREFIX + '../bad', 'cancel');
+  store.setItem(PREFIX + 'old2', 'accept');
+  store.setItem('unrelated', 'kept');
+  globalThis.localStorage = store;
   t.after(() => { delete globalThis.localStorage; });
   const posts = [];
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -327,5 +398,41 @@ test('decisions saved before a reload are sent when the studio opens again', asy
   assert.deepEqual(reloaded.pendingDecisions(), [['old1', 'discard']]);
   await advance(t, 1500);
   assert.deepEqual(posts, [['POST', '/api/jobs/old1/discard']]);
-  assert.deepEqual(JSON.parse(store.get(key)), []);
+  assert.deepEqual(store.dump(), {unrelated: 'kept'});
+});
+
+test("studio tabs queue decisions side by side and never erase each other's", async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  const store = new FakeStorage();
+  globalThis.localStorage = store;
+  t.after(() => { delete globalThis.localStorage; });
+  // Two module instances stand in for two open studio tabs sharing localStorage.
+  const tabA = await import('../dist/generation.mjs?tab=a');
+  const tabB = await import('../dist/generation.mjs?tab=b');
+  let up = false;
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const path = new URL(url).pathname;
+    if (!up) offline();
+    posts.push(path);
+    // While tab B sends its discard for jobB, tab A records a newer decision for the same job.
+    if (path === '/api/jobs/jobB/discard') tabA.settleLater('jobB', 'cancel');
+    return Response.json({status:'canceled'});
+  });
+  tabA.settleLater('jobA', 'cancel');
+  tabB.settleLater('jobB', 'discard');
+  tabA.settleLater('req-a-0001', 'cancel-request');
+  const all = [['jobA', 'cancel'], ['jobB', 'discard'], ['req-a-0001', 'cancel-request']];
+  assert.deepEqual(tabA.pendingDecisions(), all);
+  assert.deepEqual(tabB.pendingDecisions(), all);
+  // Both tabs try during the outage: nothing is lost.
+  await Promise.all([tabA.flushPending(), tabB.flushPending()]);
+  assert.deepEqual(tabB.pendingDecisions(), all);
+  up = true;
+  await tabB.flushPending();
+  assert.deepEqual(posts, ['/api/jobs/jobA/cancel', '/api/jobs/jobB/discard', '/api/jobs/requests/req-a-0001/cancel']);
+  assert.deepEqual(tabA.pendingDecisions(), [['jobB', 'cancel']], 'the newer decision survives');
+  await tabA.flushPending();
+  assert.equal(posts.at(-1), '/api/jobs/jobB/cancel');
+  assert.deepEqual(store.dump(), {});
 });

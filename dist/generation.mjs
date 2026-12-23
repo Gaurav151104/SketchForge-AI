@@ -65,48 +65,83 @@ export async function recover(task, {signal, notify, limit = RECOVERY_MS} = {}) 
 }
 
 // Decisions that could not reach the server: sent again until it answers, also after a reload.
-const PENDING_KEY = 'sketchforge.pendingJobDecisions';
+// Each decision has its own localStorage key, so studio tabs add and remove entries
+// without rewriting each other's. 'cancel-request' cancels by requestId when the reply
+// to POST /jobs was lost, so the job ID is unknown.
+const PENDING_PREFIX = 'sketchforge.pendingJobDecision:';
+const ACTIONS = ['cancel', 'discard', 'cancel-request'];
+const memory = new Map(); // used when localStorage is unavailable
 const storage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-const pending = new Map((() => {
-  try { return JSON.parse(storage()?.getItem(PENDING_KEY) ?? '[]').filter(([id, action]) =>
-    /^[a-zA-Z0-9_-]{1,128}$/.test(id) && ['cancel','discard'].includes(action)); }
-  catch { return []; }
-})());
+function readPending() {
+  const store = storage();
+  if (!store) return [...memory];
+  const entries = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(PENDING_PREFIX)) continue;
+      const id = key.slice(PENDING_PREFIX.length), action = store.getItem(key);
+      if (/^[a-zA-Z0-9_-]{1,128}$/.test(id) && ACTIONS.includes(action)) entries.push([id, action]);
+      else { store.removeItem(key); i--; }
+    }
+  } catch { return [...memory]; }
+  return entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+}
+function writePending(id, action) {
+  try { const store = storage(); if (store) return store.setItem(PENDING_PREFIX + id, action); } catch {}
+  memory.set(id, action);
+}
+// Removes the entry only if it still holds what was sent, so a newer decision for the
+// same job, written meanwhile by this or another tab, survives.
+function clearPending(id, action) {
+  memory.get(id) === action && memory.delete(id);
+  try {
+    const store = storage();
+    if (store?.getItem(PENDING_PREFIX + id) === action) store.removeItem(PENDING_PREFIX + id);
+  } catch {}
+}
 let flushTimer = null, flushing = null;
-const savePending = () => { try { storage()?.setItem(PENDING_KEY, JSON.stringify([...pending])); } catch {} };
 function scheduleFlush(ms = 5000) {
-  if (flushTimer || !pending.size) return;
+  if (flushTimer || !readPending().length) return;
   flushTimer = setTimeout(() => { flushTimer = null; flushPending(); }, ms);
   flushTimer.unref?.();
 }
 
-export const pendingDecisions = () => [...pending];
+export const pendingDecisions = () => readPending();
 
 export function settleLater(id, action) {
-  if (!['cancel','discard'].includes(action)) throw Error('Invalid job action.');
-  pending.set(pathID(id), action);
-  savePending();
+  if (!ACTIONS.includes(action)) throw Error('Invalid job action.');
+  writePending(pathID(id), action);
   scheduleFlush();
 }
+
+// Cancels whatever POST /jobs with this requestId did, or blocks it if it has not arrived.
+export const cancelRequest = requestId =>
+  request('/jobs/requests/' + pathID(requestId) + '/cancel', null, {});
 
 export function flushPending() {
   clearTimeout(flushTimer);
   flushTimer = null;
   flushing ??= (async () => {
-    for (const [id, action] of [...pending]) {
-      try { await decision(id, action); pending.delete(id); }
-      catch (error) {
+    for (const [id, action] of readPending()) {
+      try {
+        await (action === 'cancel-request' ? cancelRequest(id) : decision(id, action));
+        clearPending(id, action);
+      } catch (error) {
         // Unknown, accepted or already discarded jobs need nothing more.
-        if (!transient(error)) pending.delete(id);
+        if (!transient(error)) clearPending(id, action);
       }
     }
-    savePending();
     flushing = null;
     scheduleFlush();
   })();
   return flushing;
 }
 scheduleFlush(1000);
+// Another tab may queue a decision and close before sending it.
+globalThis.addEventListener?.('storage', event => {
+  if (event.key?.startsWith(PENDING_PREFIX) && event.newValue) scheduleFlush();
+});
 
 export function decision(id, action) {
   if (!['cancel','accept','discard'].includes(action)) throw Error('Invalid job action.');
@@ -143,17 +178,6 @@ function pause(signal, ms = 1000) {
     signal?.addEventListener('abort', stop, { once: true });
   });
 }
-
-// Rejects as soon as signal aborts, while the promise itself keeps running.
-function untilAborted(promise, signal) {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}
-
 export function progressText(state) {
   if (state.status === 'retrying') return 'Retrying…';
   if (state.position) return 'Queue position ' + state.position;
@@ -246,14 +270,30 @@ export async function generateLocal({image, mask, feather, prompt, params, signa
   const maskAssetId = mask ? await upload(new ImageData(maskPixels(mask), image.width, image.height), 'mask') : undefined;
   signal.throwIfAborted();
   // requestId makes resending safe: the server returns the job it already created.
-  // Creation keeps going after Cancel so the job can be found and cancelled.
-  const body = {type: mask ? 'edit' : 'generate', inputAssetId, maskAssetId, prompt, params, clientRef,
-    requestId: crypto.randomUUID()};
-  const creating = recover(() => request('/jobs', null, body), {notify: text => signal.aborted || say(text)});
+  const requestId = crypto.randomUUID();
+  const body = {type: mask ? 'edit' : 'generate', inputAssetId, maskAssetId, prompt, params, clientRef, requestId};
+  let unanswered = false; // the last POST went out and no reply came back
+  const create = async () => {
+    unanswered = true;
+    try {
+      const created = await request('/jobs', signal, body);
+      unanswered = false;
+      return created;
+    } catch (error) {
+      if (error.status) unanswered = false; // the server answered and created nothing
+      throw error;
+    }
+  };
   let job;
-  try { job = await untilAborted(creating, signal); }
+  try { job = await recover(create, {signal, notify: say}); }
   catch (error) {
-    if (signal.aborted) creating.then(created => settleLater(created.id, 'cancel'), () => {});
+    // Cancel stops the retries at once, as does giving up after RECOVERY_MS. A request that
+    // may have reached the server is cancelled by requestId: that cancels its job, or
+    // blocks a POST still on its way.
+    if (unanswered) {
+      settleLater(requestId, 'cancel-request');
+      flushPending();
+    }
     throw error;
   }
   const id = pathID(job.id);

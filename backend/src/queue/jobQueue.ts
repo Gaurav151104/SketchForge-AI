@@ -107,7 +107,11 @@ export class JobQueue {
   findRequest(input: CreateJobInput): Job | undefined {
     if (!input.requestId) return undefined;
     const job = this.jobs.findByRequestId(input.requestId);
-    if (!job) return undefined;
+    if (!job) {
+      if (this.jobs.isRequestCanceled(input.requestId))
+        throw conflict('REQUEST_CANCELED', 'This request was cancelled. Submit again to start a new job.');
+      return undefined;
+    }
     const same =
       job.type === input.type &&
       job.inputAssetId === input.inputAssetId &&
@@ -173,6 +177,22 @@ export class JobQueue {
       if (this.current?.id === id) this.current.controller.abort(new JobAbort('cancel'));
     }
     return this.jobs.get(id)!;
+  }
+
+  /**
+   * Cancels whatever a POST /jobs with this requestId did or will do, for a client that
+   * lost the reply. An active job is cancelled, an undecided result is discarded, and a
+   * requestId with no job yet is blocked so a late POST creates nothing. Repeating it is harmless.
+   */
+  cancelRequest(requestId: string): Job | null {
+    const job = this.jobs.findByRequestId(requestId);
+    if (!job) {
+      this.jobs.markRequestCanceled(requestId);
+      return null;
+    }
+    if (!TERMINAL.has(job.status)) return this.cancel(job.id);
+    if (job.status === 'succeeded' && !job.decision) this.jobs.decide(job.id, 'discarded');
+    return this.jobs.get(job.id)!;
   }
 
   /** Creates a new job from a finished one. Failed or canceled jobs keep their seed unless given one. */

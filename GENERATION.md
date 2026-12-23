@@ -21,4 +21,8 @@ Once /status has answered, the client treats network failures, timeouts and HTTP
 
 After 120 seconds the client stops and says so. If the server cannot take the cancel or discard for a job the dialog is leaving, the studio stores that decision in localStorage. It sends it again every 5 seconds, and when the studio next opens, until the server confirms it or reports the job gone. A job abandoned during an outage therefore does not run on unseen or keep an undecided result.
 
+Each stored decision has its own key (`sketchforge.pendingJobDecision:<id>`), so several studio tabs can queue decisions at once without overwriting each other. Any open tab may send them. A tab removes a key only if it still holds the decision that tab sent, so a newer decision for the same job survives.
+
+Cancel during job creation aborts the request in flight and stops the retries. So does giving up after 120 seconds. If a creation request went out and no reply came back, the server may have created the job. The client therefore stores a cancel for the requestId and sends it to POST /jobs/requests/:requestId/cancel. That cancels the job if it exists, and otherwise blocks a late POST with that requestId from creating one. If the server answered with an error, it created nothing and no cancellation is needed.
+
 The Express implementation is verified by backend/scripts/e2e-studio.mjs and backend/scripts/recovery.mjs. Keep the dialog open while waiting. Page reload does not resume watching a job; it only sends stored cancel and discard decisions. Do not enable real inference until the configured provider and workflow are tested.

@@ -4,7 +4,8 @@
 // `npm install --no-save --package-lock=false playwright-core` in backend/.
 //   node scripts/recovery.mjs                 # every scenario (about 6 minutes)
 //   node scripts/recovery.mjs outage-25 queue # chosen scenarios
-// Scenarios: outage-3, outage-25, outage-60, outage-125, lost-response, queue, upload-cancel, retry.
+// Scenarios: outage-3, outage-25, outage-60, outage-125, lost-response, cancel-creation, tabs,
+// queue, upload-cancel, retry.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -16,7 +17,7 @@ const STUDIO = 'http://127.0.0.1:4173/studio.html';
 const API = 'http://127.0.0.1:8787/api';
 const BACKEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(BACKEND, '.test-tmp', `recovery-${process.pid}`);
-const ALL = ['outage-3', 'outage-25', 'outage-60', 'outage-125', 'lost-response', 'queue', 'upload-cancel', 'retry'];
+const ALL = ['outage-3', 'outage-25', 'outage-60', 'outage-125', 'lost-response', 'cancel-creation', 'tabs', 'queue', 'upload-cancel', 'retry'];
 const chosen = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 for (const name of chosen) if (!ALL.includes(name)) throw new Error(`Unknown scenario ${name}. Choose from ${ALL.join(', ')}.`);
 
@@ -69,7 +70,9 @@ const report = (name, pass, detail = '') => {
 await startBackend();
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-gpu'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  // One context, so extra pages share localStorage like tabs of one browser window.
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
@@ -81,8 +84,9 @@ try {
   };
   /** Fresh studio with the shoe heel selected and Generate open in local-server mode. */
   const fresh = async (p = page) => {
+    await p.bringToFront(); // background tabs do not run animation frames
     await p.goto(STUDIO + '?study=0');
-    await p.waitForFunction(() => !document.querySelector('main').inert);
+    await p.waitForFunction(() => !document.querySelector('main').inert, null, { polling: 100 });
     await selectHeel(p);
     await p.click('#generate');
     await p.selectOption('#gen-mode', 'server');
@@ -93,7 +97,7 @@ try {
     });
   };
   const waitText = (pattern, timeout = 20000, p = page) =>
-    p.waitForFunction((src) => new RegExp(src).test(document.getElementById('gen-state').textContent), pattern.source, { timeout });
+    p.waitForFunction((src) => new RegExp(src).test(document.getElementById('gen-state').textContent), pattern.source, { timeout, polling: 100 });
   const closePanel = async (p = page) => {
     if (await p.isVisible('#gen-discard')) {
       await p.click('#gen-discard');
@@ -145,10 +149,10 @@ try {
       } catch {}
       const j = await api('/jobs/' + job.id);
       const created = (await allJobs()).length - before;
-      const pendingLeft = await page.evaluate(() => localStorage.getItem('sketchforge.pendingJobDecisions'));
+      const pendingLeft = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sketchforge.pendingJobDecision:')).length);
       report(
         `${name}: studio stops after 120 s and the job is cancelled when the server returns`,
-        gaveUp && settled && created === 1 && pendingLeft === '[]',
+        gaveUp && settled && created === 1 && pendingLeft === 0,
         `shown="${during}" job=${j.status}/${j.decision} jobsCreated=${created} pending=${pendingLeft}`,
       );
       await closePanel();
@@ -177,9 +181,87 @@ try {
     await closePanel();
   }
 
+  // Every creation reply is lost. Cancel must stop the retries and cancel the job the server made.
+  if (chosen.includes('cancel-creation')) {
+    await fresh();
+    const before = (await allJobs()).length;
+    let attempts = 0;
+    await page.route(API + '/jobs', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      attempts++;
+      await route.fetch().catch(() => {}); // the server creates (then replays) the job
+      return route.abort('connectionreset');
+    });
+    await page.click('#gen-start');
+    await waitText(/Reconnecting to local server/);
+    await waitFor(() => attempts >= 3, 10000, 'creation retries');
+    await page.click('#gen-cancel');
+    await waitText(/Stopped/);
+    const atCancel = attempts;
+    await sleep(4000);
+    await page.unroute(API + '/jobs');
+    const jobs = (await allJobs()).slice(0, (await allJobs()).length - before);
+    const job = jobs[0] && (await api('/jobs/' + jobs[0].id));
+    const settled = job && (job.status === 'canceled' || job.decision === 'discarded');
+    const pendingLeft = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sketchforge.pendingJobDecision:')));
+    report(
+      'cancel-creation: Cancel stops creation retries and cancels the job the server created',
+      attempts === atCancel && jobs.length === 1 && settled && pendingLeft.length === 0,
+      `attemptsAtCancel=${atCancel} attemptsAfter=${attempts} jobsCreated=${jobs.length} job=${job?.status}/${job?.decision} pending=${pendingLeft.length}`,
+    );
+    await closePanel();
+  }
+
+  // Two tabs cancel their jobs while the server is down. Both cancellations must survive.
+  if (chosen.includes('tabs')) {
+    const other = await context.newPage();
+    other.setDefaultTimeout(20000);
+    await fresh(other);
+    await fresh();
+    await other.click('#gen-start');
+    await waitText(/\d+%/, 20000, other);
+    const first = await latestJob();
+    await page.click('#gen-start');
+    await waitText(/Queue position 1/);
+    const second = await latestJob();
+    await killBackend();
+    await waitText(/Reconnecting to local server/, 10000, other);
+    await waitText(/Reconnecting to local server/, 10000);
+    await other.click('#gen-cancel');
+    await page.click('#gen-cancel');
+    await waitText(/cancelled when the local server is back/, 20000, other);
+    await waitText(/cancelled when the local server is back/, 20000);
+    // localStorage reaches other tabs asynchronously; give both tabs a moment to agree.
+    const keys = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sketchforge.pendingJobDecision:')).sort());
+    const seenAt = [];
+    let stored = [];
+    for (let i = 0; i < 12; i++) {
+      const [x, y] = [await keys(other), await keys(page)];
+      seenAt.push(`${x.length}/${y.length}`);
+      stored = y;
+      if (x.length === 2 && y.length === 2) break;
+      await sleep(250);
+    }
+    const shown = [await state(other), await state(), seenAt.join(' ')];
+    await startBackend();
+    const done = (j) => j.status === 'canceled' || j.status === 'failed' || j.decision === 'discarded';
+    const settled = await waitFor(async () => done(await api('/jobs/' + first.id)) && done(await api('/jobs/' + second.id)), 20000, 'both cancellations').then(() => true, () => false);
+    const [a, b] = [await api('/jobs/' + first.id), await api('/jobs/' + second.id)];
+    const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sketchforge.pendingJobDecision:')).length);
+    report(
+      'tabs: two tabs cancelling during an outage keep both decisions',
+      stored.length === 2 && settled && left === 0,
+      `stored=${stored.length} first=${a.status}/${a.decision} second=${b.status}/${b.decision} pendingAfter=${left}` +
+        (stored.length === 2 ? '' : ` keys=${stored.join(',')} ids=${first.id},${second.id} shown=${JSON.stringify(shown)}`),
+    );
+    await closePanel(other);
+    await other.close();
+    await closePanel();
+  }
+
   // A second tab queues behind a running job, shows its position and is cancelled while queued.
   if (chosen.includes('queue')) {
-    const other = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    const other = await context.newPage();
     await fresh(other);
     await fresh();
     await other.click('#gen-start');

@@ -115,6 +115,7 @@ The inputs for a job can be an uploaded **sketch** or an earlier **result** (to 
 | `GET /jobs/:id` | One job (shape below). |
 | `GET /jobs/:id/events` | The SSE stream (section 4). |
 | `POST /jobs/:id/cancel` | A queued job returns **200** with `status: "canceled"`. A running job returns **202** with `cancelRequested: true`, and the stream then sends `canceled`. A job that already finished returns 409 `JOB_FINISHED`. |
+| `POST /jobs/requests/:requestId/cancel` | For a client that sent `POST /jobs` but never saw the reply. Returns **200** `{ requestId, job }`. If the request created a job, a queued or running job is cancelled, an undecided result is discarded, and an accepted one is left alone. If no job exists yet, `job` is `null` and the `requestId` is blocked: a `POST /jobs` that arrives later with it returns 409 `REQUEST_CANCELED` and creates nothing. Repeating the call is harmless. Blocked IDs expire with job retention. |
 | `POST /jobs/:id/retry` | Body `{ seed? }`. Starts a **new** job linked by `retryOf`. Failed or canceled jobs keep their seed. A succeeded job gets a new random seed, which makes this a "try another variation" action. Returns 202. |
 | `POST /jobs/:id/accept` / `discard` | Only for `succeeded` jobs. Repeating the same call is harmless. Changing the decision returns 409 `DECISION_FINAL`. Discarding frees the result file. |
 | `DELETE /jobs/:id` | Only for finished jobs. Also deletes the result if nothing else uses it. Returns 204. |
@@ -163,7 +164,7 @@ The server sends a heartbeat comment every 15 seconds.
 | 400 | `VALIDATION_FAILED` (with `details[]`), `INVALID_JSON`, `UPLOAD_INVALID`, `INPUT_INVALID`, `MASK_INVALID`, `MASK_NOT_ALLOWED` |
 | 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` |
 | 404 | `NOT_FOUND`, `ROUTE_NOT_FOUND` |
-| 409 | `JOB_FINISHED`, `JOB_ACTIVE`, `JOB_NOT_SUCCEEDED`, `DECISION_FINAL`, `REQUEST_ID_REUSED` |
+| 409 | `JOB_FINISHED`, `JOB_ACTIVE`, `JOB_NOT_SUCCEEDED`, `DECISION_FINAL`, `REQUEST_ID_REUSED`, `REQUEST_CANCELED` |
 | 413 | `FILE_TOO_LARGE`, `IMAGE_TOO_LARGE`, `BODY_TOO_LARGE` |
 | 415 | `UNSUPPORTED_IMAGE`, `UNSUPPORTED_MEDIA_TYPE` |
 | 422 | `CANVAS_SIZE_MISMATCH` (`details: { width, height }`), `MASK_EMPTY`, `IMAGE_DECODE_FAILED`, `UNSUPPORTED_JOB_TYPE` |

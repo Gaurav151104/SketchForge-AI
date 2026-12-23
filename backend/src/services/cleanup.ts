@@ -27,6 +27,7 @@ export class Cleanup {
     now = Date.now(),
   ): Promise<{ jobsDeleted: number; resultsReleased: number; assetsDeleted: number; orphanFilesDeleted: number }> {
     const jobsDeleted = this.jobs.deleteFinishedBefore(now - this.config.JOB_RETENTION_DAYS * 24 * HOUR);
+    this.jobs.deleteCanceledRequestsBefore(now - this.config.JOB_RETENTION_DAYS * 24 * HOUR);
     const resultsReleased = this.jobs.releaseDiscardedResults();
     const stale = this.assets.repo.listUnreferenced(now - this.config.UNUSED_ASSET_GRACE_HOURS * HOUR, now - RESULT_GRACE_MS);
     for (const asset of stale) await this.assets.remove(asset);

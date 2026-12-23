@@ -136,6 +136,19 @@ export class JobRepository {
     return row && toJob(row);
   }
 
+  /** Remembers a requestId that was cancelled before its job existed. */
+  markRequestCanceled(requestId: string, now = Date.now()): void {
+    this.db.prepare('INSERT OR IGNORE INTO canceled_requests (request_id, created_at) VALUES (?, ?)').run(requestId, now);
+  }
+
+  isRequestCanceled(requestId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM canceled_requests WHERE request_id = ?').get(requestId) !== undefined;
+  }
+
+  deleteCanceledRequestsBefore(cutoff: number): number {
+    return Number(this.db.prepare('DELETE FROM canceled_requests WHERE created_at < ?').run(cutoff).changes);
+  }
+
   get(id: string): Job | undefined {
     const row = this.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Row | undefined;
     return row && toJob(row);
