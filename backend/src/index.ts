@@ -12,7 +12,7 @@ try {
   process.exit(1);
 }
 const logger = createLogger(config.LOG_LEVEL);
-const ctx = await createContext(config, logger);
+const ctx = await createContext(config, { logger });
 const server = createApp(ctx).listen(config.PORT, config.HOST, () => {
   const { port } = server.address() as AddressInfo;
   logger.info('SketchForge backend listening', { url: `http://${config.HOST}:${port}/api`, version: VERSION });

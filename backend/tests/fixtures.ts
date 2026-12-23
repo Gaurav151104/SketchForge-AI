@@ -44,6 +44,26 @@ export function maskPng(rect: Rect, opts: { width?: number; height?: number } = 
 export const solidPng = (width: number, height: number, background = '#ffffff') =>
   sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
 
+export function postJson(srv: TestServer, pathname: string, body: unknown = {}) {
+  return srv.fetch(pathname, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Uploads the ellipse sketch and returns its asset id. */
+export async function uploadSketch(srv: TestServer): Promise<string> {
+  return ((await (await upload(srv, 'sketch', await sketchPng())).json()) as { id: string }).id;
+}
+
+export async function createJob(srv: TestServer, body: Record<string, unknown>): Promise<any> {
+  const res = await postJson(srv, '/api/jobs', { type: 'generate', prompt: 'a satin desk lamp', ...body });
+  const json = await res.json();
+  if (res.status !== 202) throw new Error(`createJob ${res.status}: ${JSON.stringify(json)}`);
+  return json;
+}
+
 export function upload(srv: TestServer, kind: string, data: Buffer, type = 'image/png', name = 'file.png') {
   const form = new FormData();
   form.append('kind', kind);

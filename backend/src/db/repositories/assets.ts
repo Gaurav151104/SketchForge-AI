@@ -79,6 +79,14 @@ export class AssetRepository {
     return rows.map(toAsset);
   }
 
+  isReferenced(id: string): boolean {
+    return (
+      this.db
+        .prepare('SELECT 1 FROM jobs WHERE input_asset_id = ?1 OR mask_asset_id = ?1 OR result_asset_id = ?1 LIMIT 1')
+        .get(id) !== undefined
+    );
+  }
+
   delete(id: string): void {
     this.db.prepare('DELETE FROM assets WHERE id = ?').run(id);
   }

@@ -17,6 +17,17 @@ test('health responds with version and security headers', async () => {
   assert.equal(res.headers.get('cache-control'), 'no-store');
 });
 
+test('status reports provider health, queue and limits', async () => {
+  const status = await json(await srv.fetch('/api/status'));
+  assert.equal(status.provider.name, 'mock');
+  assert.equal(status.provider.ok, true);
+  assert.equal(status.provider.capabilities.edit, true);
+  assert.deepEqual(status.canvas, { width: 1200, height: 800 });
+  assert.equal(status.queue.queued, 0);
+  assert.equal(status.limits.maxUploadMb, 15);
+  assert.equal((await json(await srv.fetch('/api/providers'))).active, 'mock');
+});
+
 test('unknown routes return the standard error shape', async () => {
   const res = await srv.fetch('/api/nope');
   assert.equal(res.status, 404);

@@ -3,7 +3,14 @@ import path from 'node:path';
 import { BACKEND_ROOT, type Config } from './config.ts';
 import { openDatabase, type Db } from './db/connection.ts';
 import { AssetRepository } from './db/repositories/assets.ts';
+import { JobEventRepository } from './db/repositories/jobEvents.ts';
+import { JobRepository } from './db/repositories/jobs.ts';
 import { createLogger, type Logger } from './lib/logger.ts';
+import { createProvider } from './providers/registry.ts';
+import type { ImageProvider } from './providers/types.ts';
+import { EventBroker } from './queue/eventBroker.ts';
+import { JobQueue } from './queue/jobQueue.ts';
+import { JobRunner } from './queue/runner.ts';
 import { AssetService } from './services/assets.ts';
 import { Storage } from './services/storage.ts';
 
@@ -15,21 +22,51 @@ export interface AppContext {
   db: Db;
   storage: Storage;
   assets: AssetService;
+  jobs: JobRepository;
+  broker: EventBroker;
+  provider: ImageProvider;
+  queue: JobQueue;
   close(): Promise<void>;
 }
 
-export async function createContext(config: Config, logger: Logger = createLogger(config.LOG_LEVEL)): Promise<AppContext> {
+export interface ContextOptions {
+  logger?: Logger;
+  provider?: ImageProvider;
+  /** Start the worker immediately (default true). */
+  autoStart?: boolean;
+}
+
+export async function createContext(config: Config, opts: ContextOptions = {}): Promise<AppContext> {
+  const logger = opts.logger ?? createLogger(config.LOG_LEVEL);
   const db = openDatabase(path.join(config.DATA_DIR, 'sketchforge.db'));
   const storage = new Storage(config.STORAGE_DIR);
   await storage.init();
-  const assets = new AssetService(new AssetRepository(db), storage);
+  const assetRepo = new AssetRepository(db);
+  const assets = new AssetService(assetRepo, storage);
+  const jobs = new JobRepository(db);
+  const broker = new EventBroker(new JobEventRepository(db));
+  const provider = opts.provider ?? createProvider(config, logger);
+  const runner = new JobRunner(assets, provider);
+  const queue = new JobQueue({ jobs, assets: assetRepo, broker, runner, provider, config, logger });
+  queue.recover();
+  if (opts.autoStart !== false) queue.start();
+
+  let closed = false;
   return {
     config,
     logger,
     db,
     storage,
     assets,
+    jobs,
+    broker,
+    provider,
+    queue,
     async close() {
+      if (closed) return;
+      closed = true;
+      await queue.stop();
+      broker.closeAll();
       db.close();
     },
   };

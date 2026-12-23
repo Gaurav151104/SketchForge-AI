@@ -4,6 +4,7 @@ import { errorHandler, notFoundHandler } from './middleware/errors.ts';
 import { localOnly, rateLimit, securityHeaders } from './middleware/security.ts';
 import { assetRoutes } from './routes/assets.ts';
 import { healthRoutes } from './routes/health.ts';
+import { jobRoutes } from './routes/jobs.ts';
 
 export function createApp(ctx: AppContext): Express {
   const app = express();
@@ -19,6 +20,7 @@ export function createApp(ctx: AppContext): Express {
   const api = express.Router();
   api.use(healthRoutes(ctx));
   api.use(assetRoutes(ctx));
+  api.use(jobRoutes(ctx));
   app.use('/api', api);
 
   app.use(notFoundHandler);

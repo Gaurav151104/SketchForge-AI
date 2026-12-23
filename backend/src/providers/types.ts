@@ -1,0 +1,91 @@
+export interface ProgressUpdate {
+  step: number;
+  total: number;
+  phase: string;
+}
+
+export interface ProviderContext {
+  /** Aborted on cancel, timeout or shutdown. Providers must stop work and reject promptly. */
+  signal: AbortSignal;
+  onProgress(update: ProgressUpdate): void;
+}
+
+export interface GenerationParams {
+  prompt: string;
+  negativePrompt: string | null;
+  seed: number;
+  steps: number;
+  /** generate: ControlNet weight (silhouette adherence). edit: denoise strength. 0–1. */
+  strength: number;
+}
+
+export interface GenerateRequest extends GenerationParams {
+  /** Opaque RGBA PNG of the sketch at width × height. */
+  image: Buffer;
+  width: number;
+  height: number;
+}
+
+export interface EditRequest extends GenerateRequest {
+  /** Single-channel PNG, same size as image: 255 editable, 0 protected. */
+  mask: Buffer;
+}
+
+export interface ProviderOutput {
+  /** Any image format Sharp can read. It is resized to the request size and composited by the caller. */
+  image: Buffer;
+}
+
+export interface ProviderHealth {
+  ok: boolean;
+  detail?: string;
+  info?: Record<string, unknown>;
+}
+
+export interface ProviderCapabilities {
+  generate: boolean;
+  edit: boolean;
+  /** Longest side the provider renders natively before the backend rescales. */
+  maxSide: number;
+  /** True when no image leaves this machine. */
+  local: boolean;
+}
+
+export interface ImageProvider {
+  readonly name: string;
+  capabilities(): ProviderCapabilities;
+  health(signal?: AbortSignal): Promise<ProviderHealth>;
+  generate(req: GenerateRequest, ctx: ProviderContext): Promise<ProviderOutput>;
+  edit(req: EditRequest, ctx: ProviderContext): Promise<ProviderOutput>;
+}
+
+export class ProviderError extends Error {
+  readonly code: string;
+  /** Whether the queue may retry automatically (transient failures only). */
+  readonly retryable: boolean;
+  constructor(code: string, message: string, opts: { retryable?: boolean; cause?: unknown } = {}) {
+    super(message, { cause: opts.cause });
+    this.name = 'ProviderError';
+    this.code = code;
+    this.retryable = opts.retryable ?? false;
+  }
+}
+
+/** Resolves after ms, or rejects with the signal's reason when aborted. */
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
