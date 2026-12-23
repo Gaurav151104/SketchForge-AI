@@ -46,6 +46,7 @@ const assert = require('node:assert/strict');
       await page.locator('#gen-prompt-wrap details').evaluate(d => d.open = true);
       await page.fill('#gen-seed','0');
       await page.fill('#gen-steps','12');
+      assert.equal(await page.getAttribute('#gen-strength','placeholder'), type === 'edit' ? '1.0' : '0.75');
       await page.fill('#gen-strength','0.6');
       await page.click('#gen-start');
       await page.waitForSelector('#gen-accept:visible');
