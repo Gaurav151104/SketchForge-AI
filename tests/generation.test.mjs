@@ -116,3 +116,21 @@ test('late cancellation discards only an undecided successful preview', async t 
   await assert.rejects(decision('abc','cancel'), {code:'JOB_FINISHED'});
   assert.equal(calls.some(([,path]) => path.endsWith('/discard')), false);
 });
+
+test('queue time does not consume the server execution timeout', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let stream;
+  class Events extends EventTarget {
+    constructor() { super(); stream = this; }
+    close() {}
+    emit(type) { this.dispatchEvent(new MessageEvent(type, {data:'{}'})); }
+  }
+  const job = watchJob('slow', new AbortController().signal, () => {}, Events);
+  stream.emit('queued');
+  for (let i = 0; i < 91; i++) {
+    t.mock.timers.tick(10000);
+    stream.emit(i < 6 ? 'position' : 'progress');
+  }
+  stream.emit('succeeded');
+  assert.equal((await job).status, 'succeeded');
+});

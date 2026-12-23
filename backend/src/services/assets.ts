@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Asset, AssetKind, AssetRepository } from '../db/repositories/assets.ts';
+import { AppError } from '../lib/errors.ts';
+import { KeyedMutex } from '../lib/keyedMutex.ts';
 import { normalizeMask, normalizeSketch, sha256, thumbnail } from './images.ts';
 import type { Storage } from './storage.ts';
 
@@ -30,6 +32,7 @@ export const assetView = (a: Asset): AssetView => ({
 export class AssetService {
   readonly repo: AssetRepository;
   private readonly storage: Storage;
+  private readonly locks = new KeyedMutex();
   constructor(repo: AssetRepository, storage: Storage) {
     this.repo = repo;
     this.storage = storage;
@@ -45,8 +48,19 @@ export class AssetService {
     return this.store(kind, png, width, height);
   }
 
-  async store(kind: AssetKind, png: Buffer, width: number, height: number): Promise<{ asset: Asset; created: boolean }> {
+  /** Store and remove share a per-hash lock so a deletion can never unlink a file a new record points to. */
+  store(kind: AssetKind, png: Buffer, width: number, height: number): Promise<{ asset: Asset; created: boolean }> {
     const hash = sha256(png);
+    return this.locks.run(hash, () => this.storeLocked(kind, hash, png, width, height));
+  }
+
+  private async storeLocked(
+    kind: AssetKind,
+    hash: string,
+    png: Buffer,
+    width: number,
+    height: number,
+  ): Promise<{ asset: Asset; created: boolean }> {
     const existing = this.repo.findBySha(kind, hash);
     if (existing) return { asset: existing, created: false };
     const rel = this.storage.assetPath(hash, 'png');
@@ -72,8 +86,11 @@ export class AssetService {
     }
   }
 
-  read(asset: Asset): Promise<Buffer> {
-    return this.storage.read(asset.path);
+  async read(asset: Asset): Promise<Buffer> {
+    const data = await this.storage.tryRead(asset.path);
+    if (!data)
+      throw new AppError(410, 'ASSET_FILE_MISSING', 'The stored image file is missing. Upload it again.');
+    return data;
   }
 
   async thumbnail(asset: Asset): Promise<Buffer> {
@@ -86,11 +103,40 @@ export class AssetService {
   }
 
   /** Deletes the record, then the file once no other record shares its content. */
-  async remove(asset: Asset): Promise<void> {
-    this.repo.delete(asset.id);
-    if (this.repo.countByPath(asset.path) === 0) {
-      await this.storage.remove(asset.path);
-      await this.storage.remove(this.storage.assetPath(asset.sha256, 'webp', 'thumbs'));
+  remove(asset: Asset): Promise<void> {
+    return this.locks.run(asset.sha256, async () => {
+      this.repo.delete(asset.id);
+      if (this.repo.countByPath(asset.path) === 0) {
+        await this.storage.remove(asset.path);
+        await this.storage.remove(this.storage.assetPath(asset.sha256, 'webp', 'thumbs'));
+      }
+    });
+  }
+
+  /**
+   * Deletes files under assets/ and thumbs/ that no record refers to (left by a
+   * crash between writing a file and recording it). Only files older than the
+   * cutoff are touched, so in-flight writes are safe.
+   */
+  async sweepOrphanFiles(olderThan: number): Promise<number> {
+    const known = this.repo.allHashes();
+    let removed = 0;
+    for (const area of ['assets', 'thumbs'] as const) {
+      for (const file of await this.storage.list(area)) {
+        const hash = /([0-9a-f]{64})\.(png|webp)$/.exec(file.rel)?.[1];
+        if (!hash || known.has(hash) || file.mtimeMs >= olderThan) continue;
+        await this.locks.run(hash, async () => {
+          if (this.repo.allHashes().has(hash)) return;
+          await this.storage.remove(file.rel);
+          removed++;
+        });
+      }
     }
+    return removed;
+  }
+
+  /** Bytes recorded in the database (unique files). */
+  storedBytes(): number {
+    return this.repo.totalBytes();
   }
 }

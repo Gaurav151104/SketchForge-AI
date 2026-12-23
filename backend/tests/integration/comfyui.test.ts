@@ -163,7 +163,7 @@ describe('ComfyUI failure handling', () => {
     try {
       const status = await json(await srv.fetch('/api/status'));
       assert.equal(status.provider.ok, false);
-      assert.match(status.provider.detail, /not reachable/);
+      assert.match(status.provider.detail, /is not running \(connection refused\)/);
       const job = await createJob(srv, { inputAssetId: await uploadSketch(srv) });
       const done = await waitForStatus(srv, job.id, ['failed', 'succeeded']);
       assert.equal(done.error.code, 'PROVIDER_UNAVAILABLE');

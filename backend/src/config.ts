@@ -41,6 +41,8 @@ const schema = z
     JOB_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
     JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
     RETRY_DELAY_MS: z.coerce.number().int().min(0).max(300_000).default(3000),
+    /** After an outage-type failure, wait up to this long for the provider to answer before retrying. */
+    PROVIDER_RECOVERY_WAIT_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
     JOB_RETENTION_DAYS: z.coerce.number().positive().default(7),
     UNUSED_ASSET_GRACE_HOURS: z.coerce.number().positive().default(24),
     MOCK_STEP_MS: z.coerce.number().int().min(0).max(60_000).default(200),
@@ -53,6 +55,15 @@ const schema = z
     COMFYUI_MAX_SIDE: z.coerce.number().int().min(256).max(2048).default(768),
     COMFYUI_CFG: z.coerce.number().min(1).max(30).default(7),
     COMFYUI_POLL_MS: z.coerce.number().int().min(50).default(1000),
+    /** How long ComfyUI may be unreachable mid-job (e.g. a restart) before the attempt fails. */
+    COMFYUI_POLL_ERROR_TOLERANCE_MS: z.coerce.number().int().min(0).default(15_000),
+    /** How long a queued prompt may be missing from both /queue and /history before it counts as lost. */
+    COMFYUI_LOST_JOB_GRACE_MS: z.coerce.number().int().min(0).default(10_000),
+    /** Ask ComfyUI to unload models after each job. Saves RAM/VRAM between jobs, costs a reload. */
+    COMFYUI_FREE_MEMORY_AFTER_JOB: bool,
+    /** Uploads and new jobs are refused when the storage drive has less free space than this. */
+    MIN_FREE_DISK_MB: z.coerce.number().int().min(0).default(1024),
+    SHARP_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   })
   .superRefine((c, ctx) => {

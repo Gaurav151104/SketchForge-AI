@@ -23,13 +23,16 @@ export class Cleanup {
     this.logger = logger;
   }
 
-  async run(now = Date.now()): Promise<{ jobsDeleted: number; resultsReleased: number; assetsDeleted: number }> {
+  async run(
+    now = Date.now(),
+  ): Promise<{ jobsDeleted: number; resultsReleased: number; assetsDeleted: number; orphanFilesDeleted: number }> {
     const jobsDeleted = this.jobs.deleteFinishedBefore(now - this.config.JOB_RETENTION_DAYS * 24 * HOUR);
     const resultsReleased = this.jobs.releaseDiscardedResults();
     const stale = this.assets.repo.listUnreferenced(now - this.config.UNUSED_ASSET_GRACE_HOURS * HOUR, now - RESULT_GRACE_MS);
     for (const asset of stale) await this.assets.remove(asset);
-    const summary = { jobsDeleted, resultsReleased, assetsDeleted: stale.length };
-    if (jobsDeleted || stale.length) this.logger.info('Cleanup finished', summary);
+    const orphanFilesDeleted = await this.assets.sweepOrphanFiles(now - HOUR);
+    const summary = { jobsDeleted, resultsReleased, assetsDeleted: stale.length, orphanFilesDeleted };
+    if (jobsDeleted || stale.length || orphanFilesDeleted) this.logger.info('Cleanup finished', summary);
     return summary;
   }
 

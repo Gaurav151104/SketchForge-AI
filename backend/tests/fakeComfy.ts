@@ -18,6 +18,15 @@ export interface FakeComfyOptions {
   fail?: 'validation' | 'execution';
   checkpoints?: string[];
   controlnets?: string[];
+  /** Accept prompts but never run or report them, as if ComfyUI restarted. */
+  forget?: boolean;
+  /** Drop the connection on this many /history requests first. */
+  historyResets?: number;
+  /** Node types to report as unavailable. */
+  missingNodes?: string[];
+  argv?: string[];
+  vramTotalMb?: number;
+  ramFreeMb?: number;
 }
 
 interface PromptState {
@@ -25,6 +34,8 @@ interface PromptState {
   clientId: string;
   workflow: Record<string, { class_type: string; inputs: Record<string, any> }>;
   interrupted: boolean;
+  running: boolean;
+  epoch: number;
 }
 
 export interface FakeComfy {
@@ -33,6 +44,9 @@ export interface FakeComfy {
   prompts: PromptState[];
   interrupts: unknown[];
   deletes: unknown[];
+  frees: unknown[];
+  /** Stops listening for downMs, forgetting all prompts, then comes back on the same port. */
+  restart(downMs: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -67,6 +81,10 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
   const prompts: PromptState[] = [];
   const interrupts: unknown[] = [];
   const deletes: unknown[] = [];
+  const frees: unknown[] = [];
+  let historyResets = opts.historyResets ?? 0;
+  /** Bumped on restart; work from an older epoch is silently dropped, like a killed process. */
+  let epoch = 0;
   const sockets = new Map<string, Set<Duplex>>();
   const allSockets = new Set<Duplex>();
 
@@ -75,9 +93,19 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
   };
 
   async function run(p: PromptState) {
+    p.running = true;
+    try {
+      await execute(p);
+    } finally {
+      p.running = false;
+    }
+  }
+
+  async function execute(p: PromptState) {
     send(p.clientId, { type: 'execution_start', data: { prompt_id: p.id } });
     for (let i = 1; i <= steps; i++) {
       await new Promise((r) => setTimeout(r, stepMs));
+      if (p.epoch !== epoch) return;
       if (p.interrupted) {
         send(p.clientId, { type: 'execution_interrupted', data: { prompt_id: p.id } });
         history.set(p.id, { outputs: {}, status: { status_str: 'error', completed: false, messages: [['execution_interrupted', { prompt_id: p.id }]] } });
@@ -100,6 +128,7 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
     const meta = await sharp(source).metadata();
     const width = latent?.inputs.width ?? meta.width;
     const height = latent?.inputs.height ?? meta.height;
+    if (p.epoch !== epoch) return;
     const filename = `out_${p.id}.png`;
     outputs.set(filename, await sharp(source).negate({ alpha: false }).resize(width, height, { fit: 'fill' }).png().toBuffer());
     history.set(p.id, {
@@ -124,13 +153,37 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
     try {
       if (req.method === 'GET' && url.pathname === '/system_stats')
         return reply(res, 200, {
-          system: { comfyui_version: '0.3.fake', os: 'nt' },
-          devices: [{ name: 'cuda:0 NVIDIA GeForce RTX 2050', vram_total: 4 * 1024 ** 3, vram_free: 3 * 1024 ** 3 }],
+          system: {
+            comfyui_version: '0.3.fake',
+            os: 'nt',
+            python_version: '3.12.0',
+            argv: opts.argv ?? ['main.py', '--lowvram'],
+            ram_total: 12 * 1024 ** 3,
+            ram_free: (opts.ramFreeMb ?? 6144) * 1024 ** 2,
+          },
+          devices: [
+            { name: 'cuda:0 NVIDIA GeForce RTX 2050', type: 'cuda', vram_total: (opts.vramTotalMb ?? 4096) * 1024 ** 2, vram_free: 3 * 1024 ** 3 },
+          ],
         });
       if (req.method === 'GET' && url.pathname === '/object_info/CheckpointLoaderSimple')
         return reply(res, 200, { CheckpointLoaderSimple: { input: { required: { ckpt_name: [checkpoints] } } } });
       if (req.method === 'GET' && url.pathname === '/object_info/ControlNetLoader')
         return reply(res, 200, { ControlNetLoader: { input: { required: { control_net_name: [controlnets] } } } });
+      if (req.method === 'GET' && url.pathname.startsWith('/object_info/')) {
+        const name = decodeURIComponent(url.pathname.slice('/object_info/'.length));
+        return reply(res, 200, (opts.missingNodes ?? []).includes(name) ? {} : { [name]: { input: { required: {} } } });
+      }
+      if (req.method === 'GET' && url.pathname === '/queue') {
+        const visible = opts.forget ? [] : prompts;
+        return reply(res, 200, {
+          queue_running: visible.filter((p) => p.running).map((p, i) => [i, p.id, {}, {}, []]),
+          queue_pending: [],
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/free') {
+        frees.push(await readJson());
+        return reply(res, 200, {});
+      }
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         const form = await new Request('http://fake/upload', {
           method: 'POST',
@@ -153,12 +206,17 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
         for (const node of Object.values(body.prompt as PromptState['workflow']))
           if ((node.class_type === 'LoadImage' || node.class_type === 'LoadImageMask') && !uploads.has(node.inputs.image))
             return reply(res, 400, { error: { message: `Invalid image file: ${node.inputs.image}` }, node_errors: {} });
-        const p: PromptState = { id: randomUUID(), clientId: body.client_id, workflow: body.prompt, interrupted: false };
+        const p: PromptState = { id: randomUUID(), clientId: body.client_id, workflow: body.prompt, interrupted: false, running: false, epoch };
         prompts.push(p);
-        void run(p);
+        if (!opts.forget) void run(p);
         return reply(res, 200, { prompt_id: p.id, number: prompts.length, node_errors: {} });
       }
       if (req.method === 'GET' && url.pathname.startsWith('/history/')) {
+        if (historyResets > 0) {
+          historyResets--;
+          req.socket.destroy();
+          return;
+        }
         const id = decodeURIComponent(url.pathname.slice('/history/'.length));
         return reply(res, 200, history.has(id) ? { [id]: history.get(id) } : {});
       }
@@ -209,16 +267,27 @@ export async function startFakeComfy(opts: FakeComfyOptions = {}): Promise<FakeC
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as AddressInfo).port;
+  const stop = async () => {
+    for (const s of allSockets) s.destroy();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    url: `http://127.0.0.1:${port}`,
     uploads,
     prompts,
     interrupts,
     deletes,
-    async close() {
-      for (const s of allSockets) s.destroy();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+    frees,
+    async restart(downMs) {
+      await stop();
+      epoch++;
+      history.clear();
+      prompts.length = 0;
+      await new Promise((r) => setTimeout(r, downMs));
+      await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', () => resolve()));
     },
+    close: stop,
   };
 }

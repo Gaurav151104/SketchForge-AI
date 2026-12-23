@@ -37,9 +37,21 @@ export interface ProviderOutput {
 }
 
 export interface ProviderHealth {
+  /** Ready to run jobs. */
   ok: boolean;
+  /** The provider answered, even if not ready (e.g. models missing). Used to resume after outages. */
+  reachable?: boolean;
   detail?: string;
   info?: Record<string, unknown>;
+}
+
+export interface ProviderDiagnostics {
+  reachable: boolean;
+  ready: boolean;
+  summary: string;
+  latencyMs?: number;
+  details: Record<string, unknown>;
+  recommendations: string[];
 }
 
 export interface ProviderCapabilities {
@@ -55,6 +67,7 @@ export interface ImageProvider {
   readonly name: string;
   capabilities(): ProviderCapabilities;
   health(signal?: AbortSignal): Promise<ProviderHealth>;
+  diagnostics(signal?: AbortSignal): Promise<ProviderDiagnostics>;
   generate(req: GenerateRequest, ctx: ProviderContext): Promise<ProviderOutput>;
   edit(req: EditRequest, ctx: ProviderContext): Promise<ProviderOutput>;
 }

@@ -1,6 +1,11 @@
 import type { Response } from 'express';
 import type { JobEventRepository } from '../db/repositories/jobEvents.ts';
 
+/** Writes unless the client already went away. */
+function send(res: Response, text: string): void {
+  if (!res.writableEnded && !res.destroyed) res.write(text);
+}
+
 export const TERMINAL_EVENTS: ReadonlySet<string> = new Set(['succeeded', 'failed', 'canceled']);
 
 const frame = (type: string, data: unknown, id?: number) =>
@@ -20,7 +25,7 @@ export class EventBroker {
   constructor(events: JobEventRepository, heartbeatMs = 15_000) {
     this.events = events;
     this.heartbeat = setInterval(() => {
-      for (const set of this.subscribers.values()) for (const res of set) res.write(': ping\n\n');
+      for (const set of this.subscribers.values()) for (const res of set) send(res, ': ping\n\n');
     }, heartbeatMs);
     this.heartbeat.unref();
   }
@@ -33,8 +38,8 @@ export class EventBroker {
     if (!set) return;
     const text = frame(type, payload, seq);
     for (const res of set) {
-      res.write(text);
-      if (TERMINAL_EVENTS.has(type)) res.end();
+      send(res, text);
+      if (TERMINAL_EVENTS.has(type) && !res.writableEnded) res.end();
     }
     if (TERMINAL_EVENTS.has(type)) this.subscribers.delete(jobId);
   }
@@ -49,10 +54,12 @@ export class EventBroker {
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+    // A client that vanishes mid-write must not raise an unhandled 'error' event.
+    res.on('error', () => undefined);
     res.flushHeaders();
-    res.write('retry: 3000\n\n');
-    for (const e of this.events.listAfter(jobId, afterSeq)) res.write(frame(e.type, e.data, e.seq));
-    for (const e of extra) res.write(frame(e.type, e.data));
+    send(res, 'retry: 3000\n\n');
+    for (const e of this.events.listAfter(jobId, afterSeq)) send(res, frame(e.type, e.data, e.seq));
+    for (const e of extra) send(res, frame(e.type, e.data));
     if (finished) {
       res.end();
       return;
@@ -80,7 +87,7 @@ export class EventBroker {
 
   closeAll(): void {
     clearInterval(this.heartbeat);
-    for (const set of this.subscribers.values()) for (const res of set) res.end();
+    for (const set of this.subscribers.values()) for (const res of set) if (!res.writableEnded) res.end();
     this.subscribers.clear();
   }
 }

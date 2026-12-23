@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -54,5 +54,34 @@ export class Storage {
 
   async remove(rel: string): Promise<void> {
     await rm(this.abs(rel), { force: true });
+  }
+
+  /** Files under one storage area, with modification times. */
+  async list(area: 'assets' | 'thumbs'): Promise<{ rel: string; mtimeMs: number }[]> {
+    const base = path.join(this.root, area);
+    let entries: string[];
+    try {
+      entries = (await readdir(base, { recursive: true })) as string[];
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
+    }
+    const files: { rel: string; mtimeMs: number }[] = [];
+    for (const entry of entries) {
+      const full = path.join(base, entry);
+      const info = await stat(full).catch(() => null);
+      if (info?.isFile()) files.push({ rel: path.relative(this.root, full).split(path.sep).join('/'), mtimeMs: info.mtimeMs });
+    }
+    return files;
+  }
+
+  /** Free bytes on the drive holding the storage root, or null if the OS cannot tell. */
+  async freeBytes(): Promise<number | null> {
+    try {
+      const s = await statfs(this.root);
+      return s.bavail * s.bsize;
+    } catch {
+      return null;
+    }
   }
 }

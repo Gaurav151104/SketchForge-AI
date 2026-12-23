@@ -69,10 +69,10 @@ Dependencies: runtime `express`, `multer`, `sharp` and `zod`; development `types
 
 ## Switching to ComfyUI later
 
-Nothing in this step installs ComfyUI or downloads models. When you're ready:
+Nothing in this step installs ComfyUI or downloads models. [docs/REAL_AI_SETUP.md](docs/REAL_AI_SETUP.md) is the full guide for this laptop (RTX 2050 4 GB, 12 GB RAM), including deployment limits. In short:
 
-1. Install ComfyUI (the Windows portable build works). Start it on loopback with the low-VRAM flag:
-   `python main.py --listen 127.0.0.1 --port 8188 --lowvram`
+1. Install ComfyUI (the Windows portable build works). Start it on loopback with the low-VRAM flags:
+   `python main.py --listen 127.0.0.1 --port 8188 --lowvram --preview-method none`
 2. Put these models in ComfyUI's model folders, or set the `COMFYUI_*` names to models you already have. The sizes are approximate, so check your data allowance:
 
    | File | Folder | Approx. size |
@@ -81,7 +81,9 @@ Nothing in this step installs ComfyUI or downloads models. When you're ready:
    | `sd-v1-5-inpainting.ckpt` (SD 1.5 inpainting) | `models/checkpoints` | 4.3 GB (fp16 safetensors variants are about 2 GB) |
    | `control_v11p_sd15_lineart_fp16.safetensors` | `models/controlnet` | 0.7 GB |
 
-3. Set `PROVIDER=comfyui` in `.env` and restart. `GET /api/status` reports whether ComfyUI is reachable, the GPU and VRAM, and any missing model files.
+3. Run `npm run start:rtx2050`, which loads [profiles/rtx2050-4gb.env](profiles/rtx2050-4gb.env) (a `.env` still overrides it), or set `PROVIDER=comfyui` in `.env`. `GET /api/diagnostics` reports whether ComfyUI is reachable, the GPU, VRAM and RAM, missing models and nodes, and concrete fixes.
+
+Recovery: each ComfyUI request has its own timeout, and connection errors are named (refused, timeout, reset). Short outages while polling are tolerated (`COMFYUI_POLL_ERROR_TOLERANCE_MS`). If ComfyUI restarts and forgets a prompt, the job fails as `PROVIDER_LOST_JOB` and is retried. After a connection failure the queue pauses until ComfyUI answers again, for up to `PROVIDER_RECOVERY_WAIT_MS`, so the retry isn't wasted. Uploads and new jobs return 507 when free disk drops below `MIN_FREE_DISK_MB`. Cleanup also removes stray files that have no database row.
 
 Other things to know:
 
@@ -97,7 +99,20 @@ Other things to know:
 - upload validation: size, type sniffing, EXIF stripping, pixel limits
 - the queue lifecycle: SSE replay, cancel, retry, back-off, shutdown and crash recovery
 - pixel-exact masked edits, including at canvas edges
-- cleanup
+- cleanup, the orphan-file sweep, the disk guard, missing files and the store/remove race
+- cancellation races (cancel against success, accept, retry back-off and shutdown), including the studio's own `generation.mjs` client when the frontend is present
+- ComfyUI recovery: restarts mid-job, lost prompts, short and long outages, diagnostics, freeing memory
 - the ComfyUI provider against an in-process fake ComfyUI, covering WebSocket progress, polling fallback, interrupt, validation errors, out-of-memory errors, missing models and an unreachable server
 
 Scratch data goes to `backend/.test-tmp/` and is deleted after each suite.
+
+### End-to-end check with the real studio
+
+`scripts/e2e-studio.mjs` drives the studio's Generate panel in headless Chrome against a running backend. It checks generation, SSE progress, a masked edit with pixel preservation (on both server and canvas), accept, discard, cancel, API retry and the error messages. It needs local Chrome and `playwright-core`; the install skips the browser download and leaves `package.json` unchanged.
+
+```sh
+npm install --no-save --package-lock=false playwright-core
+# terminal 1 (repo root): npm start        terminal 2 (backend): MOCK_STEP_MS=250 npm start
+node scripts/e2e-studio.mjs                # main flows
+node scripts/e2e-studio.mjs failure        # with the backend started using MOCK_FAIL_RATE=1
+```

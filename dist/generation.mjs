@@ -83,13 +83,13 @@ export function watchJob(id, signal, notify, Stream = globalThis.EventSource) {
       done = true;
       stream?.close();
       clearTimeout(fallback);
-      clearTimeout(deadline);
       signal.removeEventListener('abort', abort);
       if (error) reject(error);
       else resolve(state);
     };
     const abort = () => finish(null, signal.reason);
-    const deadline = setTimeout(() => finish(null, Error('Local job timed out.')), 900000);
+    // The server times each attempt. Queue waits and retries can exceed one attempt.
+    // Silent streams fall back to polling with bounded HTTP requests.
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, {once:true});
     function receive(state) {

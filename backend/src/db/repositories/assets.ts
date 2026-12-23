@@ -91,6 +91,18 @@ export class AssetRepository {
     this.db.prepare('DELETE FROM assets WHERE id = ?').run(id);
   }
 
+  allHashes(): Set<string> {
+    return new Set((this.db.prepare('SELECT DISTINCT sha256 FROM assets').all() as { sha256: string }[]).map((r) => r.sha256));
+  }
+
+  /** Bytes of unique stored files (rows sharing a path count once). */
+  totalBytes(): number {
+    const row = this.db.prepare('SELECT coalesce(sum(bytes), 0) AS n FROM (SELECT max(bytes) AS bytes FROM assets GROUP BY path)').get() as {
+      n: number;
+    };
+    return row.n;
+  }
+
   countByPath(path: string): number {
     return (this.db.prepare('SELECT count(*) AS n FROM assets WHERE path = ?').get(path) as { n: number }).n;
   }

@@ -91,7 +91,8 @@ Always call `es.close()` on a terminal event. If the browser reconnects to a fin
 | Method & path | Response |
 | --- | --- |
 | `GET /health` | `{ ok: true, version }`. Liveness only. |
-| `GET /status` | Provider name, `ok`, `detail` and `capabilities` (`{ generate, edit, maxSide, local }`), plus `info` (GPU name and VRAM for ComfyUI). Also queue counts (`queued`, `running`, `max`), `canvas` and `limits`. Use `provider.ok` to enable the Generate button and `provider.detail` to explain why it is disabled. |
+| `GET /status` | Provider name, `ok`, `detail` and `capabilities` (`{ generate, edit, maxSide, local }`), plus `info` (GPU name and VRAM for ComfyUI). Also queue counts (`queued`, `running`, `max`, `waitingForProvider`), `canvas` and `limits`. `provider.reachable` is `false` when ComfyUI isn't answering at all (as opposed to answering but missing a model). Use `provider.ok` to enable the Generate button and `provider.detail` to explain why it is disabled. `queue.waitingForProvider: true` means jobs are paused until ComfyUI comes back. |
+| `GET /diagnostics` | For a settings or troubleshooting panel. `provider.diagnostics` has `{ reachable, ready, summary, latencyMs, details, recommendations[] }`, where `details` holds the ComfyUI version, device, VRAM, RAM, missing models and nodes, and queue size. `backend` has process memory (MB), system RAM, stored and free disk (MB), database size and queue state. `recommendations` is a list of plain-language fixes, empty when all is well. Contains no file paths. Can take up to 8 seconds when ComfyUI is unreachable. |
 | `GET /providers` | The active provider and the ones available. |
 
 ### Assets
@@ -166,14 +167,17 @@ The server sends a heartbeat comment every 15 seconds.
 | 413 | `FILE_TOO_LARGE`, `IMAGE_TOO_LARGE`, `BODY_TOO_LARGE` |
 | 415 | `UNSUPPORTED_IMAGE`, `UNSUPPORTED_MEDIA_TYPE` |
 | 422 | `CANVAS_SIZE_MISMATCH` (`details: { width, height }`), `MASK_EMPTY`, `IMAGE_DECODE_FAILED`, `UNSUPPORTED_JOB_TYPE` |
+| 410 | `ASSET_FILE_MISSING`: the database knows the asset but its file was deleted from disk |
 | 429 | `QUEUE_FULL` (20 active jobs), `RATE_LIMITED` (with a `Retry-After` header) |
 | 500 | `INTERNAL` |
+| 507 | `INSUFFICIENT_STORAGE` (`details: { freeMb }`): free disk is below `MIN_FREE_DISK_MB`. Returned by uploads, new jobs and retries. |
 
 **Job errors** (`job.error.code` and the `failed` event):
 
 | Code | Meaning | Automatic retry |
 | --- | --- | --- |
-| `PROVIDER_UNAVAILABLE` | ComfyUI isn't running or can't be reached | yes |
+| `PROVIDER_UNAVAILABLE` | ComfyUI isn't running or can't be reached. The message names the cause, for example "is not running (connection refused)" or "dropped the connection". The queue waits for ComfyUI to answer before retrying. | yes |
+| `PROVIDER_LOST_JOB` | ComfyUI forgot the prompt, usually because it restarted mid-job | yes |
 | `PROVIDER_BAD_OUTPUT` | The provider returned no image or an unreadable one | yes |
 | `PROVIDER_HTTP_ERROR` | ComfyUI returned an unexpected HTTP status | only for 5xx |
 | `PROVIDER_EXECUTION_FAILED` | The workflow failed, for example the GPU ran out of memory (the message includes a hint) | no |
@@ -182,6 +186,7 @@ The server sends a heartbeat comment every 15 seconds.
 | `JOB_TIMEOUT` | Longer than `JOB_TIMEOUT_MS` (10 minutes by default) | no |
 | `INTERRUPTED` | The server stopped mid-job and no attempts were left | no |
 | `INPUT_MISSING` | An input asset was cleaned up | no |
+| `ASSET_FILE_MISSING` | An input's file was deleted from disk outside the app | no |
 | `MOCK_FAILURE` | Simulated failure (`MOCK_FAIL_RATE`) | yes |
 
 The **Retry** button can call `POST /jobs/:id/retry` for any finished job, whatever its code.

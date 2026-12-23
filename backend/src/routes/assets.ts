@@ -23,7 +23,10 @@ export function assetRoutes(ctx: AppContext): Router {
     return asset;
   };
 
-  router.post('/assets', rateLimit({ windowMs: 60_000, max: 120 }), upload, async (req, res) => {
+  router.post('/assets', rateLimit({ windowMs: 60_000, max: 120 }), async (_req, _res, next) => {
+    await ctx.disk.check();
+    next();
+  }, upload, async (req, res) => {
     const { kind } = uploadFields.parse(req.body ?? {});
     if (!req.file) throw badRequest('UPLOAD_INVALID', 'Send one image in the "file" field.');
     const { asset, created, coverage } = await ctx.assets.ingest(kind, req.file.buffer);
