@@ -17,12 +17,13 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
       if (m.type() === 'error') console.log(m.text());
     });
     page.setDefaultTimeout(10000);
-    await page.route('**/*', async (route) => {
+    const serveStudio = async (route) => {
       const u = new URL(route.request().url());
       if (u.origin !== new URL(url).origin) return route.abort();
       const path = require('node:path').join(__dirname, '..', 'dist', u.pathname);
       return route.fulfill({ path, ...(path.endsWith('.mjs') ? { contentType: 'text/javascript' } : {}) });
-    });
+    };
+    await page.route('**/*', serveStudio);
     await page.goto(url + '?study=0');
     await page.waitForSelector('#examples button');
     await page.waitForFunction(() => !document.querySelector('main').inert);
@@ -113,7 +114,7 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await page.locator('#feather').press('ArrowRight');
     await click('#save-part');
     await name('Midsole');
-    await click('#parts div button:last-child');
+    await page.locator('#parts').getByRole('button', { name: 'Rename' }).click();
     await name('Gum sole');
     await click('#clear');
     await click('#parts div button:first-child');
@@ -239,8 +240,253 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await click('#toggle');
     await click('#toggle');
     await click('#recent');
-    await click('#list button:first-child');
+    await page.locator('#list .project-open').first().click();
     console.log('OK local worker, comparison and recent drafts');
+
+    // Regression: a recalled component remains useful after undoing the first drawing.
+    await click('#new');
+    await drag([0.2, 0.25], [0.75, 0.25]);
+    await page.keyboard.press('b');
+    await drag([0.45, 0.5], [0.55, 0.5]);
+    await click('#save-part');
+    await name('Saved on paper');
+    await click('#undo');
+    await click('#undo');
+    assert.equal(await page.isDisabled('#export'), true);
+    await click('#parts div button:first-child');
+    await runImage('#result', await png(1200, 800, '#123456'));
+    assert.deepEqual(await pixels('#canvas'), [18, 52, 86, 255]);
+    assert.equal(await page.isEnabled('#export'), true, 'Changed pixels should enable PNG export');
+    await click('#undo');
+    assert.equal(await page.isDisabled('#export'), true);
+    await click('#redo');
+    assert.equal(await page.isEnabled('#export'), true);
+    await click('#versions');
+    await page.locator('#version-list div').filter({ hasText: 'Before import' }).locator('button').click();
+    await wait();
+    assert.equal(await page.isDisabled('#export'), true);
+    await click('#versions');
+    await page.locator('#version-list div').filter({ hasText: 'Imported result' }).locator('button').click();
+    await wait();
+    assert.deepEqual(await pixels('#canvas'), [18, 52, 86, 255]);
+    assert.equal(await page.isEnabled('#export'), true, 'The imported checkpoint must be nonempty');
+    console.log('OK recalled selection on blank paper, import, undo, redo and checkpoint restore');
+
+    const idle = () => page.waitForFunction(() => !document.querySelector('#project-controls').inert);
+    const library = async () => {
+      await click('#recent');
+      await idle();
+    };
+    const closeLibrary = () => click('#drafts form button');
+    const project = (title) =>
+      page.locator('#list article').filter({ has: page.getByText(title, { exact: true }) });
+    const manage = (title, action) =>
+      project(title).getByRole('button', { name: action, exact: true }).click();
+    const openProject = async (title) => {
+      await project(title).locator('.project-open').click();
+      await page.waitForSelector('#drafts', { state: 'hidden' });
+    };
+    const saved = () =>
+      page.waitForFunction(() => document.querySelector('#saved').textContent.includes('Saved'));
+    const confirmOnce = (yes) => page.once('dialog', (dialog) => (yes ? dialog.accept() : dialog.dismiss()));
+
+    await library();
+    await manage('Imported design', 'Rename');
+    await name('Trail prototype');
+    await idle();
+    await page.fill('#search-projects', ' TrAiL ');
+    assert.equal(await page.locator('#list article').count(), 1);
+    assert.match(await page.innerText('#list small'), /Edited/);
+    await page.waitForFunction(() => document.querySelector('#list img')?.naturalWidth > 0);
+    await manage('Trail prototype', 'Duplicate');
+    await idle();
+    await manage('Trail prototype', 'Duplicate');
+    await idle();
+    assert.ok((await page.locator('#list article').count()) >= 6, 'No silent five-document eviction');
+    assert.equal(await project('Aero Runner').count(), 1);
+    await page
+      .locator('#list article')
+      .filter({ hasText: 'Trail prototype copy' })
+      .first()
+      .getByText('Rename')
+      .click();
+    await name('Independent');
+    await idle();
+    await openProject('Independent');
+    await click('[data-panel=selection]');
+    confirmOnce(false);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    assert.match(await page.innerText('#parts'), /Gum sole/);
+    confirmOnce(true);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await saved();
+    await page.reload();
+    await wait();
+    assert.equal(await page.innerText('#name'), 'Independent');
+    assert.equal(await page.locator('#parts button').count(), 0);
+    await library();
+    confirmOnce(false);
+    await manage('Independent', 'Delete');
+    assert.equal(await project('Independent').count(), 1);
+    confirmOnce(true);
+    await manage('Independent', 'Delete');
+    await idle();
+    assert.equal(await project('Independent').count(), 0);
+    await openProject('Trail prototype');
+    await click('[data-panel=selection]');
+    assert.match(await page.innerText('#parts'), /Gum sole/);
+    await click('#parts div button:first-child');
+    await saved();
+    const currentCanvas = await getPNG('#export');
+    const currentMask = await getPNG('#mask-png');
+    console.log(
+      'OK project search, dates, previews, rename, independent duplicates, confirmed project and mask deletion',
+    );
+    await library();
+    for (const width of [320, 375, 768, 1366]) {
+      await page.setViewportSize({ width, height: 740 });
+      assert.ok(
+        await page
+          .locator('#drafts')
+          .evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth),
+        'Library overflow at ' + width,
+      );
+    }
+    const portable = await getPNG('#backup');
+    const loadFile = async (buffer) => {
+      await page.setInputFiles('#project-file', {
+        name: 'test.sketchforge',
+        mimeType: 'application/octet-stream',
+        buffer,
+      });
+      await idle();
+    };
+    await loadFile(portable.subarray(0, portable.length - 1));
+    assert.match(await page.innerText('#project-status'), /Invalid/);
+    await loadFile(portable);
+    await page.waitForSelector('#drafts', { state: 'hidden' });
+    await page.reload();
+    await wait();
+    assert.equal(await page.innerText('#name'), 'Trail prototype restored');
+    assert.deepEqual(await getPNG('#export'), currentCanvas);
+    await click('[data-panel=exchange]');
+    assert.deepEqual(await getPNG('#exchange-mask'), currentMask);
+    assert.deepEqual(await getPNG('#original-png'), original);
+    assert.deepEqual(await getPNG('#upload-file'), source);
+    await click('#versions');
+    await page.locator('#version-list div').filter({ hasText: 'Amber' }).first().locator('button').click();
+    await wait();
+    assert.deepEqual(await pixels('#canvas'), [239, 16, 0, 255]);
+    await library();
+    assert.equal(await project('Trail prototype').count(), 1);
+    await closeLibrary();
+    console.log(
+      'OK portable project round trip, rejected truncated file, intact original upload, mask, versions and project layouts',
+    );
+
+    // Simulate an IndexedDB write failure. The pending image must survive and be recoverable.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'library') throw new DOMException('Storage full', 'QuotaExceededError');
+        return put.apply(this, args);
+      };
+      window.allowWrites = () => {
+        IDBObjectStore.prototype.put = put;
+      };
+    });
+    await page.keyboard.press('p');
+    await drag([0.1, 0.1], [0.7, 0.7]);
+    await page.waitForSelector('#saved[data-error]', { state: 'attached' });
+    const pending = await getPNG('#export');
+    await library();
+    assert.match(await page.innerText('#project-status'), /storage is full/i);
+    assert.ok((await getPNG('#backup')).length > 0);
+    await page.evaluate(() => window.allowWrites());
+    await click('#retry');
+    await idle();
+    await saved();
+    await closeLibrary();
+    await page.reload();
+    await wait();
+    assert.deepEqual(await getPNG('#export'), pending);
+    console.log('OK simulated quota error, backup while unsaved, retry and refresh');
+
+    // Separate storage partition: open an existing v1 cache, then bring in a portable backup.
+    const other = await browser.newPage();
+    other.on('pageerror', (e) => errors.push(e));
+    other.setDefaultTimeout(10000);
+    await other.route('**/*', serveStudio);
+    await other.route('**/legacy.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html></html>' }),
+    );
+    await other.goto(new URL('legacy.html', url).href);
+    await other.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const request = indexedDB.open('sketchforge', 1);
+          request.onupgradeneeded = () => request.result.createObjectStore('drafts');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const db = request.result,
+              tx = db.transaction('drafts', 'readwrite');
+            const drafts = tx.objectStore('drafts');
+            const image = new ImageData(1200, 800);
+            image.data.fill(255);
+            drafts.put({ id: 'old', name: 'Legacy', image, empty: false, saved: 123456789 }, 'old');
+            drafts.put(['old'], 'index');
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onabort = () => reject(tx.error);
+          };
+        }),
+    );
+    await other.goto(url);
+    await other.waitForFunction(() => document.querySelector('#name').textContent === 'Legacy');
+    await other.click('#recent');
+    await other.waitForSelector('#list img');
+    assert.match(await other.innerText('#list'), /Legacy/);
+    await other.setInputFiles('#project-file', {
+      name: 'project.sketchforge',
+      mimeType: 'application/octet-stream',
+      buffer: portable,
+    });
+    await other.waitForSelector('#drafts', { state: 'hidden' });
+    await other.reload();
+    await other.waitForFunction(
+      () => document.querySelector('#name').textContent === 'Trail prototype restored',
+    );
+    await other.click('[data-panel=exchange]');
+    const download = other.waitForEvent('download');
+    await other.click('#upload-file');
+    const restoredUpload = await require('node:fs/promises').readFile(await (await download).path());
+    assert.deepEqual(restoredUpload, source);
+    await other.click('#recent');
+    await other.waitForSelector('#list img');
+    assert.equal(await other.locator('#list article').count(), 2);
+    assert.match(await other.innerText('#list'), /Legacy/);
+    // Simulate a stale writer against the same origin and an edited record.
+    await other.evaluate(async () => {
+      const { projects, loadDraft, saveDraft, removeProject } = await import('./drafts.mjs');
+      const row = (await projects()).find((p) => p.name === 'Legacy');
+      const old = await loadDraft(row.id);
+      const updated = await saveDraft({ ...old, name: 'New name' }, 'legacy');
+      for (const write of [() => saveDraft(old, 'legacy'), () => removeProject(row)]) {
+        const blocked = await write().then(
+          () => false,
+          (e) => e.message.includes('another tab'),
+        );
+        if (!blocked) throw Error('Stale write not blocked');
+      }
+      if ((await loadDraft(row.id)).revision !== updated.revision)
+        throw Error('Revision changed unexpectedly');
+    });
+    await other.close();
+    console.log(
+      'OK v1 migration, stale write protection, cross-profile restore and identical original file after refresh',
+    );
 
     assert.equal(errors.length, 0);
   } finally {

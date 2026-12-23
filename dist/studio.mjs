@@ -1,17 +1,19 @@
 import { designs } from './catalog.mjs';
-import { saveDraft, loadDrafts, showRecent } from './drafts.mjs';
+import { Autosave, storageMessage } from './drafts.mjs';
+import { lastProject, remember, projectLibrary } from './projects.mjs';
 import { canvas, w, h, display, preview, drawing, emptyMask, blank, lamp, study } from './canvas.mjs';
 import { invert, feather } from './selection.mjs';
 import { viewport } from './viewport.mjs';
 import { History } from './history.mjs';
 import { render } from './rendering.mjs';
 import { applyResult, readImage, exportPNG, download } from './exchange.mjs';
-import { hydrate, checkpoint, entries, pixels, populate } from './versions.mjs';
+import { hydrate, checkpoint, entries, pixels, populate, stillEmpty } from './versions.mjs';
 import { createInspector } from './inspector.mjs';
 
 const $ = (q) => document.querySelector(q);
 const hint = (text) => ($('#hint').textContent = text);
 let doc,
+  writer,
   stack,
   busy = false,
   selected = false;
@@ -51,23 +53,33 @@ function update() {
   $('#radius').textContent = doc.feather + ' px';
 }
 
+function savedStatus(text, error) {
+  $('#saved').toggleAttribute('data-error', Boolean(error));
+  $('#recent').toggleAttribute('data-error', Boolean(error));
+  $('#saved').textContent = text;
+  if (error) hint(storageMessage(error));
+  else if (!writer.writing && doc.id) remember(doc.id);
+}
+
 function save() {
   if (doc.empty && !doc.id) return;
   doc = { ...doc, id: doc.id || crypto.randomUUID(), saved: Date.now() };
-  const entry = doc;
-  $('#saved').removeAttribute('data-error');
-  $('#saved').textContent = 'Saving…';
-  saveDraft(entry)
-    .then(() => {
-      if (entry === doc) $('#saved').textContent = 'Saved on this device';
-    })
-    .catch(() => {
-      if (entry === doc) {
-        $('#saved').setAttribute('data-error', '');
-        $('#saved').textContent = 'Storage unavailable';
-        hint('Device storage unavailable. Export your work before leaving.');
-      }
-    });
+  writer.submit(doc);
+}
+
+window.addEventListener('beforeunload', (event) => {
+  if (writer?.writing || writer?.error) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+
+async function canSwitch() {
+  await writer.idle;
+  return (
+    !writer.error ||
+    confirm('This project has unsaved changes. Discard them? Cancel to back up or retry in Projects.')
+  );
 }
 
 function stopCompare() {
@@ -207,7 +219,16 @@ function parts() {
         parts();
         save();
       });
-    row.append(load, rename);
+    const remove = document.createElement('button');
+    remove.textContent = 'Delete';
+    remove.onclick = () => {
+      if (!confirm('Delete the saved “' + part.name + '” mask? The canvas will stay unchanged.')) return;
+      doc.parts = doc.parts.filter((p) => p !== part);
+      parts();
+      save();
+      hint('Saved mask deleted.');
+    };
+    row.append(load, rename, remove);
     list.append(row);
   }
 }
@@ -224,7 +245,7 @@ $('#versions').onclick = () => {
     run(async () => {
       const image = await pixels(doc, item);
       if (!doc.empty) doc = await checkpoint(doc, 'Before restore');
-      commit({ image, parent: item.id, mask: emptyMask(), empty: Boolean(item.empty) });
+      commit({ image, parent: item.id, mask: emptyMask(), empty: stillEmpty(item.empty, image) });
       setTool(doc.photo ? 'pick' : 'pen');
       hint('Restored ' + item.name + '. Other versions are still available.');
     });
@@ -250,23 +271,44 @@ $('#compare-pair').onclick = () => {
 function openDoc(item) {
   doc = hydrate(item);
   stack = new History();
-  $('#saved').textContent = '';
+  writer = new Autosave(item.id ? (item.revision ?? 'legacy') : null, savedStatus);
+  savedStatus(item.id ? 'Saved on this device' : '');
   paint();
   parts();
   view.reset();
   setTool(doc.photo ? 'pick' : 'pen');
   chooseFinish(doc.photo ? 'tint' : 'satin');
   if (doc.photo) chooseColor('#375dcc');
-  save();
+  if (!item.id) save();
 }
 function fresh() {
   openDoc({ image: blank(), empty: true, name: 'Untitled sketch' });
 }
-$('#new').onclick = fresh;
-$('#sample').onclick = () => openDoc({ image: lamp(), name: 'Dome lamp', empty: false });
-$('#recent').onclick = () => showRecent(openDoc);
+$('#new').onclick = () =>
+  run(async () => {
+    if (await canSwitch()) fresh();
+  });
+$('#sample').onclick = () =>
+  run(async () => {
+    if (await canSwitch()) openDoc({ image: lamp(), name: 'Dome lamp', empty: false });
+  });
+projectLibrary({
+  current: () => doc,
+  writer: () => writer,
+  open: openDoc,
+  fresh,
+  retry: save,
+  nameDialog,
+  renamed: (saved) => {
+    doc = { ...doc, name: saved.name, saved: saved.saved, revision: saved.revision };
+    writer.revision = saved.revision;
+    update();
+  },
+});
 function loadExample(id) {
-  return run(async () => openDoc(await study(designs[id])));
+  return run(async () => {
+    if (await canSwitch()) openDoc(await study(designs[id]));
+  });
 }
 for (const [id, d] of designs.entries()) {
   const b = document.createElement('button');
@@ -282,9 +324,10 @@ $('#image').onchange = (e) => {
   const [file] = e.target.files;
   e.target.value = '';
   if (file)
-    run(async () =>
-      openDoc({ image: await readImage(file, w, h), upload: file, name: 'Imported design', empty: false }),
-    );
+    run(async () => {
+      if (await canSwitch())
+        openDoc({ image: await readImage(file, w, h), upload: file, name: 'Imported design', empty: false });
+    });
 };
 for (const [id, kind] of [
   ['export', 'canvas'],
@@ -308,7 +351,7 @@ $('#result').onchange = (e) => {
     run(async () => {
       const image = await applyResult(doc, file);
       const base = await checkpoint(doc, 'Before import');
-      const result = await checkpoint({ ...base, image }, 'Imported result');
+      const result = await checkpoint({ ...base, image, empty: false }, 'Imported result');
       commit({ ...result, mask: emptyMask() });
       hint('Applied inside the selection. Compare or undo to inspect.');
     });
@@ -369,7 +412,9 @@ const params = new URLSearchParams(location.search);
 if (/^[012]$/.test(params.get('study'))) await loadExample(Number(params.get('study')));
 else if (!params.has('new')) {
   await run(async () => {
-    const [draft] = await loadDrafts().catch(() => []);
+    const draft = await lastProject().catch((error) => {
+      hint(storageMessage(error));
+    });
     if (draft) openDoc(draft);
   });
 }

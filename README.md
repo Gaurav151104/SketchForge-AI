@@ -15,7 +15,7 @@ Open [the studio homepage](http://127.0.0.1:4173/) in a modern browser. Serving 
 - **Make a concept.** Choose Start sketching and Try a lamp outline. Select a color and Satin, Metal, or Fabric, then use Render sketch. Drag the Compare slider to see the difference.
 - **Edit a detail.** Open Aero Runner from the gallery. Click the orange heel and choose Finish and use Tint with Cobalt, then Apply finish. The blue overlay marks your selection. Use the tolerance slider and click again to adjust it. Brush select adds to an existing selection.
 - **Use your own work.** Sketch closed shapes, or import a PNG, JPEG, or WebP up to 15 MB. The image is fitted onto a white 1200 × 800 canvas. Simple shapes with dark, continuous edges work best.
-- **Keep a copy.** Recent stores up to five designs in IndexedDB in the current browser. Undo and redo cover up to 12 changes during a session. Export PNG saves the current canvas without UI or selection overlays. Clearing site data removes the drafts.
+- **Keep a copy.** Projects keeps designs in the current browser using IndexedDB. Undo and redo cover up to 12 changes during a session. Export PNG saves the current canvas without UI or selection overlays. Clearing site data removes the drafts.
 
 Keyboard shortcuts include P for pencil, O for ellipse, R for rounded rectangle, E for eraser, B for brush selection, W for color selection, and Escape to close comparison or clear a selection. Use Ctrl/Cmd+Z to undo and add Shift to redo.
 
@@ -25,7 +25,16 @@ Keyboard shortcuts include P for pencil, O for ellipse, R for rounded rectangle,
 - **Select.** Trace with L to close a freehand lasso, brush with B, or pick a connected color with W. Choose Replace, Add or Subtract. Hold Shift to add or Alt to subtract during one gesture. Use [ and ] to resize the active brush. I inverts the selection. Escape clears it. Feathering softens only the inside edge.
 - **Keep components.** Choose Save selection and enter a name. The component stores a copy of the binary mask and its feather radius. Click its name to recall it, or Rename to relabel it. Components belong to the document and use canvas coordinates.
 - **Keep versions.** Press V to save a named PNG checkpoint, restore a previous one, or select any two entries for the comparison slider. Restore saves the current nonempty canvas first. New edits can branch from the restored checkpoint. Compare below the canvas shows the last image change. Versions capture artwork, while components remain available across versions.
-- **Storage.** Opening a different design starts a separate undo stack. The last five local drafts include saved versions and components. Older drafts are evicted. Clearing browser data removes them. Local storage is finite, so export important work separately.
+- **Storage.** Opening a different design starts a separate undo stack. Projects include saved versions and components. The studio keeps all designs until you delete them or browser storage is cleared or evicted. Opening a project does not change its last-edited timestamp.
+
+## Projects and recovery
+
+Open **Projects** to search by name and see previews in last-edited order. Rename changes the saved project. Duplicate creates a separate copy and leaves the current design open. Delete asks for confirmation and removes that project with all saved versions. In **Selection**, deleting a saved component keeps the active selection and artwork unchanged.
+
+- **Back up** downloads the open project as a local `.sketchforge` file. The file includes the working canvas, comparison image, original canvas and untouched upload where available, active mask, feather settings, saved components and named versions with their parent links. Treat it as private because the original upload may contain metadata. Session undo history and view settings stay local.
+- **Restore file** validates the file and opens it as a new project. The current format supports 1200 × 800 documents up to 256 MiB, 128 saved masks and 512 checkpoints. Use a trusted file. A backup is independent of the browser profile and requires no network access.
+- **Unsaved changes** remain in memory when an autosave fails. Open Projects and back up before leaving. Free space and use Retry save. The storage estimate covers the whole site and may be unavailable. If another tab edited the same project, back up your changes and reopen its latest saved copy before editing again.
+- **Existing drafts** migrate when the studio first opens. Close older studio tabs if the browser blocks the database upgrade. The library cannot recover drafts previously removed by the old five-item limit.
 
 ## Local image exchange
 
@@ -60,7 +69,8 @@ The editable static application lives in `dist/`. The project has no bundler or 
 | `dist/canvas.mjs`, `dist/viewport.mjs` | Pointer tools and view transforms |
 | `dist/selection.mjs`, `dist/exchange.mjs` | Masks, feathering, protected compositing and file exchange |
 | `dist/history.mjs`, `dist/versions.mjs` | Reversible tile patches and independent PNG snapshots |
-| `dist/drafts.mjs`, `dist/rendering.mjs` | Local persistence and reusable worker |
+| `dist/drafts.mjs`, `dist/projects.mjs`, `dist/backup.mjs` | IndexedDB autosave, project management and portable files |
+| `dist/rendering.mjs` | Reusable worker |
 | `dist/normals.mjs` | Trained weights used at runtime |
 | `training/train.py` | Reproducible training and holdout evaluation |
 | `tests/engine.test.mjs` | Automated tests for the editing engine |
@@ -69,7 +79,7 @@ The editable static application lives in `dist/`. The project has no bundler or 
 npm test
 ```
 
-The Node suite includes editor regressions in `tests/editor.test.mjs`. For optional browser checks with locally installed Chrome and Playwright Core, run the following from the project root. These checks use an isolated browser context, fulfill file requests from the checkout and require no AI service.
+The Node suite includes editor regressions in `tests/editor.test.mjs` and `tests/projects.test.mjs`. For optional browser checks with locally installed Chrome and Playwright Core, run the following from the project root. These checks use an isolated browser context, fulfill file requests from the checkout and require no AI service.
 
 ```sh
 npm install --no-save --package-lock=false playwright-core

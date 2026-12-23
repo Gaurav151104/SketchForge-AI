@@ -14,7 +14,7 @@
       <a class="brand" href="./"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
       <div class="document"><span id="name">Untitled sketch</span><small id="saved"></small></div>
       <div class="actions">
-        <button class="bare" id="recent">Recent</button>
+        <button class="bare" id="recent">Projects</button>
         <button id="new" class="bare">New</button>
         <button id="import" class="bare">Import</button>
         <input hidden type="file" accept="image/jpeg,image/png,image/webp" id="image" />
@@ -240,11 +240,33 @@
     </dialog>
     <dialog id="drafts" aria-labelledby="recent-title">
       <form method="dialog">
-        <h3 id="recent-title">Recent designs</h3>
+        <h3 id="recent-title">Projects</h3>
         <button aria-label="Close" class="bare">×</button>
       </form>
-      <p>The last five designs are saved in this browser. Export a PNG to keep a copy.</p>
-      <div id="list"></div>
+      <div id="project-controls">
+        <section class="project-tools" aria-label="Project transfer">
+          <div><small>Open project</small><strong id="current-project"></strong></div>
+          <button id="backup" class="pill dark">Back up</button>
+          <button id="retry" class="pill orange" hidden>Retry save</button>
+        </section>
+        <div class="project-filter">
+          <input
+            type="search"
+            id="search-projects"
+            aria-label="Search projects"
+            placeholder="Search projects"
+          />
+          <button id="restore" class="bare">Restore file</button>
+          <input id="project-file" type="file" accept=".sketchforge" hidden />
+        </div>
+        <p id="project-status" role="status"></p>
+        <div id="list"></div>
+      </div>
+      <p id="usage"></p>
+      <p class="project-note">
+        Projects stay in this browser. Backups include the original upload. Restoring creates a separate
+        project.
+      </p>
     </dialog>
   </body>
 </html>

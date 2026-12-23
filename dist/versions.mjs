@@ -10,18 +10,32 @@ export function hydrate(doc) {
     versions: [],
     parent: null,
     ...doc,
+    empty: stillEmpty(empty, image),
   };
+}
+
+// Older studio builds could mark a successful masked import as blank.
+export function stillEmpty(flag, image) {
+  return Boolean(flag) && !image.data.some((value) => value < 252);
 }
 
 // Version PNGs are immutable blobs. Only working pixels and the root need raw buffers.
 export async function checkpoint(doc, name) {
   const id = crypto.randomUUID();
   const version = { id, parent: doc.parent, name, pixels: await png(doc.image), empty: doc.empty };
-  return { ...doc, original: doc.original ?? doc.image, parent: id, versions: [...doc.versions, version] };
+  return {
+    ...doc,
+    original: doc.original ?? doc.image,
+    originalEmpty: doc.original ? Boolean(doc.originalEmpty) : doc.empty,
+    parent: id,
+    versions: [...doc.versions, version],
+  };
 }
 
 export function entries(doc) {
-  const root = doc.original ? [{ id: 'root', name: 'Original', image: doc.original }] : [];
+  const root = doc.original
+    ? [{ id: 'root', name: 'Original', image: doc.original, empty: Boolean(doc.originalEmpty) }]
+    : [];
   return [...root, ...doc.versions, { id: 'current', name: 'Current canvas', image: doc.image }];
 }
 
