@@ -1,6 +1,22 @@
 # SketchForge AI
 
-Sketch a product, try a finish and change one detail without redrawing the rest. The first version works entirely in the browser. It includes a responsive showcase, a drawing studio, a small trained surface model, and tests for the editing engine.
+Draw a product, select a component and try a different finish. SketchForge keeps the rest of the image intact so you can compare versions without redrawing the design.
+
+| Sketch | Gallery example |
+| --- | --- |
+| ![Sneaker line drawing](dist/assets/sketch.webp) | ![Aero Runner gallery illustration](dist/assets/shoe.webp) |
+
+These are bundled gallery assets. The local GPU test is documented separately below.
+
+## Choose a mode
+
+| Mode | What you can do | What you need |
+| --- | --- | --- |
+| Browser studio | Draw, clean sketches, preview materials, compare versions and export PNGs | Modern browser |
+| Mock backend | Test the job queue, progress, cancellation and recovery | Node.js 24 |
+| Local AI | Generate an image from line art or repaint a selection with a prompt | Node.js 24, ComfyUI and local model weights |
+
+[Start the studio](#try-it-locally) · [GPU setup](backend/docs/REAL_AI_SETUP.md) · [API reference](backend/docs/API.md) · [Local AI results](#local-ai-results)
 
 ## Try it locally
 
@@ -64,9 +80,41 @@ Run `npm test` at the root and `npm run check` inside backend. With both servers
 
 For a static website, publish only `dist/`. Hosted visitors can use the editor and offline demo. The local API is enabled only from the two default loopback origins on port 4173. Keep the backend private.
 
-## What the model does
+## Local AI results
 
-The local model predicts the orientation of a curved surface inside an outline. It cannot infer the product category or generate photorealistic details. The sneaker, headphone, and chair images are pre-made AI illustrations. The five-stage presentation is illustrative. It does not create a 3D mesh.
+Follow the [model and workflow setup](backend/docs/REAL_AI_SETUP.md) first. With ComfyUI running on port 8188, start the backend from the `backend` directory with `npm run start:rtx2050` instead of the mock server. Open Studio on port 4173, choose **Generate → Local backend** and check the provider label before submitting.
+
+One sneaker trial on an RTX 2050 with 4 GB VRAM and 12 GB system RAM used 20 sampling steps per job.
+
+| Task | Inference size | Elapsed | Peak VRAM |
+| --- | --- | ---: | ---: |
+| Render sneaker from sketch | 576 × 384 | 31 s | 2.4 GB |
+| Repaint the sole orange | 576 × 224 crop | 10 s | 2.2 GB |
+
+The edit changed 117,847 pixels inside the mask and zero of 842,100 outside it on the 1200 × 800 canvas. The orange appeared on the forefoot and heel. Some midsole areas stayed light, and faint construction lines appeared in the background. This trial measures one design on one machine. Quality and timing for other products remain open questions.
+
+## How a local edit works
+
+```mermaid
+flowchart TD
+  A[Studio canvas and selection] --> B[Express API on loopback]
+  B --> C[SQLite job queue]
+  C --> D[ComfyUI inpainting on a crop]
+  D --> E[Composite against original and check protected pixels]
+  E --> F[Studio preview with feathered edges]
+  F -->|Accept| G[Browser project and versions]
+  F -->|Discard| H[Keep the existing canvas]
+```
+
+## Publishing the browser demo
+
+Serve only the contents of `dist/` from a static host. No build command or API key is required. Keep the backend, model weights and job storage off the public host. The local API requires a loopback Studio origin. Visitors to the public site can try browser tools and the offline demo. AI inference requires their own local setup.
+
+Before publishing, test the homepage and `studio.html?new` directly. Load the lamp sample, preview a finish, undo it, export a PNG and reload the saved project. Confirm the hosted page makes no calls to a local inference service.
+
+## How browser shading works
+
+The browser shading model predicts the orientation of a curved surface inside an outline. It cannot infer the product category or generate photorealistic details. The sneaker, headphone, and chair images are pre-made AI illustrations. The five-stage presentation is illustrative. It does not create a 3D mesh.
 
 1. The engine floods light pixels from the canvas edges, leaving bounded regions available for shading. An explicit selection overrides this step.
 2. Four line sweeps measure the relative distance to opposite boundaries. A small multilayer perceptron maps those four features to three components of a surface normal.
@@ -116,6 +164,6 @@ The bundled model was fitted to 50,000 samples. On 5,000 separate synthetic samp
 
 The three design studies were created for this project. Local font subsets include their OFL notices in `dist/fonts/`.
 
-## Next steps
+## Product plan
 
-See [the product plan](PLAN.md) for the next milestones and acceptance tests.
+See the [original plan](PLAN.md) for design goals and acceptance tests.
