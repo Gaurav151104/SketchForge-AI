@@ -7,9 +7,10 @@
   "main": "src/index.ts",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.ts",
+    "start:rtx2050": "node --disable-warning=ExperimentalWarning --env-file=profiles/rtx2050-4gb.env --env-file-if-exists=.env src/index.ts",
     "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 --test-timeout=120000\"tests/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"
   },
   "engines": {

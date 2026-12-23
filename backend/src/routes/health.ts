@@ -1,6 +1,12 @@
+import { stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Router } from 'express';
 import { CANVAS } from '../config.ts';
 import { VERSION, type AppContext } from '../context.ts';
+
+const MB = 1048576;
+const toMb = (bytes: number | null | undefined) => (typeof bytes === 'number' ? Math.round(bytes / MB) : null);
 
 export function healthRoutes(ctx: AppContext): Router {
   const router = Router();
@@ -12,7 +18,7 @@ export function healthRoutes(ctx: AppContext): Router {
   router.get('/status', async (_req, res) => {
     const health = await ctx.provider
       .health(AbortSignal.timeout(3000))
-      .catch((err: unknown) => ({ ok: false, detail: String((err as Error)?.message ?? err) }));
+      .catch((err: unknown) => ({ ok: false, reachable: false, detail: String((err as Error)?.message ?? err) }));
     res.json({
       version: VERSION,
       canvas: CANVAS,
@@ -20,6 +26,7 @@ export function healthRoutes(ctx: AppContext): Router {
       queue: {
         queued: ctx.jobs.queuedIds().length,
         running: ctx.queue.runningJobId,
+        waitingForProvider: ctx.queue.waitingForProvider,
         max: ctx.config.MAX_QUEUE,
       },
       limits: {
@@ -28,6 +35,48 @@ export function healthRoutes(ctx: AppContext): Router {
         maxSteps: 50,
         jobTimeoutMs: ctx.config.JOB_TIMEOUT_MS,
       },
+    });
+  });
+
+  /**
+   * One place to see why generation is not working: provider connectivity,
+   * GPU and models, plus backend memory, disk and queue. No secrets or file paths.
+   */
+  router.get('/diagnostics', async (_req, res) => {
+    const provider = await ctx.provider.diagnostics(AbortSignal.timeout(8000)).catch((err: unknown) => ({
+      reachable: false,
+      ready: false,
+      summary: String((err as Error)?.message ?? err),
+      details: {},
+      recommendations: [] as string[],
+    }));
+    const mem = process.memoryUsage();
+    const freeDisk = await ctx.disk.freeBytes(0);
+    const dbFile = path.join(ctx.config.DATA_DIR, 'sketchforge.db');
+    const dbBytes = (await Promise.all(['', '-wal'].map((s) => stat(dbFile + s).then((x) => x.size, () => 0)))).reduce((a, b) => a + b, 0);
+    const backendRecommendations: string[] = [];
+    const minFree = ctx.config.MIN_FREE_DISK_MB * MB;
+    if (freeDisk !== null && freeDisk < minFree * 2)
+      backendRecommendations.push(`Storage drive is low on space (${toMb(freeDisk)} MB free). Uploads stop below ${ctx.config.MIN_FREE_DISK_MB} MB.`);
+    if (os.freemem() < 1024 * MB) backendRecommendations.push('Less than 1 GB of system RAM is free. Close other programs before generating.');
+
+    res.json({
+      version: VERSION,
+      uptimeS: Math.round((Date.now() - ctx.startedAt) / 1000),
+      runtime: { node: process.version, platform: process.platform, arch: process.arch },
+      provider: { name: ctx.provider.name, capabilities: ctx.provider.capabilities(), ...provider },
+      backend: {
+        memoryMb: { rss: toMb(mem.rss), heapUsed: toMb(mem.heapUsed), external: toMb(mem.external), arrayBuffers: toMb(mem.arrayBuffers) },
+        system: { totalMemMb: toMb(os.totalmem()), freeMemMb: toMb(os.freemem()), cpus: os.cpus().length },
+        storage: { storedMb: toMb(ctx.assets.storedBytes()), freeDiskMb: toMb(freeDisk), minFreeDiskMb: ctx.config.MIN_FREE_DISK_MB, databaseMb: toMb(dbBytes) },
+        queue: {
+          queued: ctx.jobs.queuedIds().length,
+          running: ctx.queue.runningJobId,
+          waitingForProvider: ctx.queue.waitingForProvider,
+          streams: ctx.broker.subscriberCount(),
+        },
+      },
+      recommendations: [...provider.recommendations, ...backendRecommendations],
     });
   });
 

@@ -84,8 +84,10 @@ export function jobRoutes(ctx: AppContext): Router {
     return job;
   };
 
-  router.post('/jobs', rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
-    const job = ctx.queue.enqueue(createJob.parse(req.body ?? {}));
+  router.post('/jobs', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+    const input = createJob.parse(req.body ?? {});
+    await ctx.disk.check();
+    const job = ctx.queue.enqueue(input);
     res.status(202).location(`/api/jobs/${job.id}`).json(view(job));
   });
 
@@ -122,8 +124,9 @@ export function jobRoutes(ctx: AppContext): Router {
     res.status(job.status === 'canceled' ? 200 : 202).json(view(job));
   });
 
-  router.post('/jobs/:id/retry', rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
+  router.post('/jobs/:id/retry', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
     const { seed } = retryBody.parse(req.body ?? {});
+    await ctx.disk.check();
     const job = ctx.queue.retry(find(req).id, seed);
     res.status(202).location(`/api/jobs/${job.id}`).json(view(job));
   });

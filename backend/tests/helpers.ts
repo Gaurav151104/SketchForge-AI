@@ -1,4 +1,4 @@
-﻿import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -102,6 +102,7 @@ export async function startTestServer(
     STORAGE_DIR: path.join(dir, 'storage'),
     MOCK_STEP_MS: '5',
     RETRY_DELAY_MS: '0',
+    PROVIDER_RECOVERY_WAIT_MS: '500',
     ...env,
   });
   const ctx = await createContext(config, opts);

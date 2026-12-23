@@ -7,6 +7,11 @@ import { AppError } from '../lib/errors.ts';
 sharp.cache(false);
 sharp.concurrency(2);
 
+/** libvips worker threads per image operation (SHARP_CONCURRENCY). */
+export function configureSharp(concurrency: number): void {
+  sharp.concurrency(concurrency);
+}
+
 export const MAX_INPUT_PIXELS = 32_000_000;
 const INPUT_FORMATS = new Set(['png', 'jpeg', 'webp']);
 
@@ -21,8 +26,11 @@ export const sha256 = (data: Buffer): string => createHash('sha256').update(data
 
 const open = (input: Buffer) => sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' });
 
+/**
+ * Reads the header only and rejects bad uploads before any pixels are decoded,
+ * so a wrong-sized 32 MP image never costs 128 MB of RAM.
+ */
 async function inspect(input: Buffer): Promise<void> {
-  // Reads the header only; the pixel limit is enforced explicitly below and again on decode.
   const meta = await sharp(input, { limitInputPixels: false })
     .metadata()
     .catch(() => {
@@ -30,8 +38,12 @@ async function inspect(input: Buffer): Promise<void> {
     });
   if (!meta.format || !INPUT_FORMATS.has(meta.format))
     throw new AppError(415, 'UNSUPPORTED_IMAGE', 'Upload a PNG, JPEG or WebP image.');
-  if ((meta.width ?? 0) * (meta.height ?? 0) > MAX_INPUT_PIXELS)
-    throw new AppError(413, 'IMAGE_TOO_LARGE', 'Images must be under 32 megapixels.');
+  const width = meta.width ?? 0,
+    height = meta.height ?? 0;
+  if (width * height > MAX_INPUT_PIXELS) throw new AppError(413, 'IMAGE_TOO_LARGE', 'Images must be under 32 megapixels.');
+  // EXIF orientations 5–8 rotate by 90°, swapping the displayed dimensions.
+  const swap = (meta.orientation ?? 1) >= 5;
+  requireCanvasSize({ width: swap ? height : width, height: swap ? width : height });
 }
 
 /** Decodes an untrusted upload to opaque RGBA, applying EXIF orientation like browsers do. */

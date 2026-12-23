@@ -18,6 +18,9 @@ export function createProvider(config: Config, logger: Logger): ImageProvider {
         maxSide: config.COMFYUI_MAX_SIDE,
         cfg: config.COMFYUI_CFG,
         pollMs: config.COMFYUI_POLL_MS,
+        pollErrorToleranceMs: config.COMFYUI_POLL_ERROR_TOLERANCE_MS,
+        lostJobGraceMs: config.COMFYUI_LOST_JOB_GRACE_MS,
+        freeMemoryAfterJob: config.COMFYUI_FREE_MEMORY_AFTER_JOB,
       });
   }
 }

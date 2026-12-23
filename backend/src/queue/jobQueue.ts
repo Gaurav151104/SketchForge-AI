@@ -50,6 +50,9 @@ export class JobQueue {
   private stopSignal = new AbortController();
   /** After a transient failure the worker pauses before the next attempt. */
   private backoffUntil = 0;
+  /** Set after an outage-type failure: wait for the provider to answer before the next attempt. */
+  private awaitProvider = false;
+  private waiting = false;
 
   constructor(deps: {
     jobs: JobRepository;
@@ -71,6 +74,29 @@ export class JobQueue {
 
   get runningJobId(): string | null {
     return this.current?.id ?? null;
+  }
+
+  /** True while the worker is holding jobs until the provider comes back. */
+  get waitingForProvider(): boolean {
+    return this.waiting;
+  }
+
+  /** Polls provider health until it answers or the recovery window closes. */
+  private async waitForProvider(): Promise<void> {
+    const deadline = Date.now() + this.config.PROVIDER_RECOVERY_WAIT_MS;
+    this.waiting = true;
+    try {
+      while (!this.stopped && Date.now() < deadline) {
+        const health = await this.provider.health(AbortSignal.timeout(5000)).catch(() => null);
+        if (health?.reachable ?? health?.ok) return;
+        this.logger.warn('Waiting for provider', { provider: this.provider.name, detail: health?.detail });
+        await sleep(Math.min(2000, Math.max(0, deadline - Date.now())), this.stopSignal.signal);
+      }
+    } catch {
+      /* stopping */
+    } finally {
+      this.waiting = false;
+    }
   }
 
   enqueue(input: CreateJobInput, retryOf: string | null = null): Job {
@@ -208,6 +234,11 @@ export class JobQueue {
           return;
         }
       }
+      if (this.awaitProvider) {
+        this.awaitProvider = false;
+        if (this.jobs.queuedIds().length) await this.waitForProvider();
+        if (this.stopped) return;
+      }
       const [id] = this.jobs.queuedIds();
       if (!id) return;
       if (!this.jobs.claim(id)) continue;
@@ -285,6 +316,7 @@ export class JobQueue {
     if (error.retryable && job.attempts < job.maxAttempts) {
       const delayMs = this.config.RETRY_DELAY_MS * job.attempts;
       this.backoffUntil = Date.now() + delayMs;
+      if (error.code === 'PROVIDER_UNAVAILABLE' || error.code === 'PROVIDER_LOST_JOB') this.awaitProvider = true;
       this.jobs.requeue(id, { refundAttempt: false, error });
       this.broker.publish(id, 'retrying', { attempt: job.attempts, maxAttempts: job.maxAttempts, delayMs, error });
       this.broker.publish(id, 'queued', { position: this.jobs.position(id) });

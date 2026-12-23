@@ -14,27 +14,59 @@ export interface ComfyHistoryEntry {
 
 export type ComfyMessage = { type: string; data?: Record<string, unknown> };
 
-const unavailable = (baseUrl: string, cause?: unknown) =>
-  new ProviderError('PROVIDER_UNAVAILABLE', `ComfyUI is not reachable at ${baseUrl}. Start it and try again.`, {
-    retryable: true,
-    cause,
-  });
+export type ConnectionProblem = 'refused' | 'timeout' | 'reset' | 'dns' | 'network';
+
+/** Maps a fetch failure to something a person can act on. */
+export function classifyConnectionError(err: unknown): ConnectionProblem {
+  const e = err as { name?: string; code?: string; cause?: { code?: string; name?: string } };
+  const code = e?.cause?.code ?? e?.code ?? '';
+  const name = e?.name ?? e?.cause?.name ?? '';
+  if (code === 'ECONNREFUSED') return 'refused';
+  if (name === 'TimeoutError' || /TIMEOUT|ETIMEDOUT/.test(code)) return 'timeout';
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET' || code === 'EPIPE') return 'reset';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'dns';
+  return 'network';
+}
+
+const PROBLEM_TEXT: Record<ConnectionProblem, string> = {
+  refused: 'is not running (connection refused). Start ComfyUI and try again',
+  timeout: 'did not answer in time. It may be busy loading a model or out of memory',
+  reset: 'dropped the connection. It may have crashed or restarted',
+  dns: 'host name could not be resolved. Check COMFYUI_URL',
+  network: 'could not be reached. Check COMFYUI_URL and that ComfyUI is running',
+};
+
+export class ComfyUnavailableError extends ProviderError {
+  readonly problem: ConnectionProblem;
+  constructor(baseUrl: string, problem: ConnectionProblem, cause?: unknown) {
+    super('PROVIDER_UNAVAILABLE', `ComfyUI at ${baseUrl} ${PROBLEM_TEXT[problem]}.`, { retryable: true, cause });
+    this.problem = problem;
+  }
+}
 
 /** Thin wrapper over ComfyUI's HTTP and WebSocket API. */
 export class ComfyClient {
   readonly baseUrl: string;
   readonly clientId: string;
-  constructor(baseUrl: string, clientId: string) {
+  private readonly timeoutMs: number;
+  constructor(baseUrl: string, clientId: string, timeoutMs = 15_000) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.clientId = clientId;
+    this.timeoutMs = timeoutMs;
   }
 
-  private async request(pathname: string, init: RequestInit = {}): Promise<Response> {
+  /**
+   * Every call gets its own timeout so a hung ComfyUI cannot stall a job forever.
+   * An abort from the caller is re-thrown unchanged (cancel, shutdown, job timeout).
+   */
+  private async request(pathname: string, init: RequestInit = {}, timeoutMs = this.timeoutMs): Promise<Response> {
+    const outer = init.signal ?? undefined;
+    const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
     try {
-      return await fetch(this.baseUrl + pathname, init);
+      return await fetch(this.baseUrl + pathname, { ...init, signal });
     } catch (err) {
-      if (init.signal?.aborted) throw init.signal.reason;
-      throw unavailable(this.baseUrl, err);
+      if (outer?.aborted) throw outer.reason;
+      throw new ComfyUnavailableError(this.baseUrl, signal.aborted ? 'timeout' : classifyConnectionError(err), err);
     }
   }
 
@@ -56,6 +88,43 @@ export class ComfyClient {
     );
     const spec = info[nodeClass]?.input?.required?.[input]?.[0];
     return Array.isArray(spec) ? spec.map(String) : [];
+  }
+
+  /** Whether ComfyUI provides a node type (unknown types answer {} or 404). */
+  async hasNode(nodeClass: string, signal?: AbortSignal): Promise<boolean> {
+    const res = await this.request(`/object_info/${encodeURIComponent(nodeClass)}`, { signal });
+    if (res.status === 404) return false;
+    if (!res.ok) throw new ProviderError('PROVIDER_HTTP_ERROR', `ComfyUI /object_info returned HTTP ${res.status}.`);
+    const info = (await res.json()) as Record<string, unknown>;
+    return nodeClass in info;
+  }
+
+  /** Prompt ids ComfyUI is running or holding in its queue. */
+  async queueState(signal?: AbortSignal): Promise<{ running: string[]; pending: string[] }> {
+    const q = await this.json<{ queue_running?: unknown[][]; queue_pending?: unknown[][] }>('/queue', { signal });
+    const ids = (items?: unknown[][]) => (items ?? []).map((item) => String(item?.[1] ?? ''));
+    return { running: ids(q.queue_running), pending: ids(q.queue_pending) };
+  }
+
+  /** Asks ComfyUI to unload models and free cached memory. Best effort. */
+  async free(): Promise<boolean> {
+    try {
+      const res = await this.request(
+        '/free',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unload_models: true, free_memory: true }) },
+        5000,
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Measures one round trip to /system_stats. */
+  async ping(signal?: AbortSignal): Promise<number> {
+    const start = performance.now();
+    await this.systemStats(signal);
+    return Math.round(performance.now() - start);
   }
 
   /** Uploads to ComfyUI's input folder. Returns the name to put in a LoadImage node. */

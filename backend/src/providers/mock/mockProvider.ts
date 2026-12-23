@@ -52,7 +52,17 @@ export class MockProvider implements ImageProvider {
   }
 
   async health() {
-    return { ok: true, detail: 'Mock provider (no GPU). Results are labelled MOCK.' };
+    return { ok: true, reachable: true, detail: 'Mock provider (no GPU). Results are labelled MOCK.' };
+  }
+
+  async diagnostics() {
+    return {
+      reachable: true,
+      ready: true,
+      summary: 'Mock provider: no GPU or model is used and results are labelled MOCK.',
+      details: { stepMs: this.stepMs, failRate: this.failRate },
+      recommendations: this.failRate > 0 ? ['MOCK_FAIL_RATE is above 0, so some jobs fail on purpose.'] : [],
+    };
   }
 
   private async simulate(ctx: ProviderContext): Promise<void> {

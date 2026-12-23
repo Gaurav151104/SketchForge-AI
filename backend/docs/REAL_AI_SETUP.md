@@ -1,0 +1,93 @@
+# Real AI setup and deployment limits
+
+This guide covers moving from the mock provider to real Stable Diffusion through ComfyUI on the development laptop: an RTX 2050 with 4 GB VRAM, 12 GB RAM, Windows. None of this has been installed or downloaded yet. Everything below about the ComfyUI side was tested only against the fake ComfyUI server in `tests/fakeComfy.ts`. Treat the timings and memory figures as estimates until they have been measured on the real hardware.
+
+## 1. What you need
+
+| Item | Notes |
+| --- | --- |
+| ComfyUI | The Windows portable build includes Python and PyTorch for CUDA (a download of about 2 GB). A manual install needs Python 3.10 to 3.12 and a CUDA build of PyTorch. |
+| NVIDIA driver | A recent Game Ready or Studio driver. Check it with `nvidia-smi`. |
+| Disk | About 10 GB free on D: for ComfyUI and the models, plus `MIN_FREE_DISK_MB` (2 GB in the profile) for SketchForge itself. |
+| Data | Roughly 5 to 9 GB of downloads in total (table below). Use an unmetered connection. |
+
+### Models
+
+Only the SD 1.5 family fits this GPU. SDXL, SD3 and Flux need more VRAM and RAM than this laptop has.
+
+| Setting | Default file | Folder in ComfyUI | Approx. size |
+| --- | --- | --- | --- |
+| `COMFYUI_CHECKPOINT` | `v1-5-pruned-emaonly-fp16.safetensors` | `models/checkpoints` | 2.0 GB |
+| `COMFYUI_INPAINT_CHECKPOINT` | `sd-v1-5-inpainting.ckpt` | `models/checkpoints` | 4.3 GB (fp16 safetensors builds are about 2 GB) |
+| `COMFYUI_CONTROLNET` | `control_v11p_sd15_lineart_fp16.safetensors` | `models/controlnet` | 0.7 GB |
+
+- **Choosing files.** Prefer `.safetensors` files. A `.ckpt` file can run code when it is loaded, so only use one from a source you trust. If you use different files, set their names in the `COMFYUI_*` settings. Any SD 1.5 checkpoint works for generation. Edits need an inpainting checkpoint (9-channel UNet).
+- **Licences.** SD 1.5 is under the CreativeML OpenRAIL-M licence, which restricts some uses. Read it, and the licence of any fine-tune you pick, before shipping output commercially.
+- **Custom nodes.** None are needed. The workflows in `workflows/` use only core nodes. `GET /api/diagnostics` lists any node your ComfyUI build is missing.
+
+## 2. Starting it
+
+1. Start ComfyUI, on loopback only:
+
+   ```sh
+   python main.py --listen 127.0.0.1 --port 8188 --lowvram --preview-method none --disable-auto-launch
+   ```
+
+   With the portable build, put the same flags on the `python_embeded\python.exe -s ComfyUI\main.py` line of `run_nvidia_gpu.bat`. `--lowvram` moves parts of the model between RAM and VRAM as needed. `--preview-method none` skips preview images, which SketchForge doesn't use. Never use `--listen 0.0.0.0`: ComfyUI has no authentication.
+
+2. Start the backend with the low-VRAM profile:
+
+   ```sh
+   cd backend
+   npm run start:rtx2050
+   ```
+
+   This loads [profiles/rtx2050-4gb.env](../profiles/rtx2050-4gb.env): `PROVIDER=comfyui`, renders at 768 × 512, one job at a time with a queue of at most 5, a 15-minute job timeout, one image-processing thread, and longer tolerances for slow answers. A `backend/.env` file, or real environment variables, override any value in it. The order doesn't matter: if ComfyUI starts second, `/api/status` turns ready within a few seconds.
+
+3. Check readiness at `http://127.0.0.1:8787/api/diagnostics`. When `provider.diagnostics.ready` is `true` and `recommendations` is empty, you're done. Otherwise every recommendation says what to change, for example:
+
+   | Recommendation | Fix |
+   | --- | --- |
+   | not running (connection refused) | Start ComfyUI, or fix `COMFYUI_URL`. |
+   | Missing models | Put the files in the folders above, or set the `COMFYUI_*` names. |
+   | Missing nodes | Update ComfyUI. |
+   | Running on CPU | Install the CUDA build of PyTorch, or check the driver. |
+   | `--lowvram` not set | Restart ComfyUI with the flags above. |
+   | Free RAM low | Close other apps, or set `COMFYUI_FREE_MEMORY_AFTER_JOB=true`. |
+
+4. Generate once from the studio. The first job loads the models and is much slower than the jobs after it.
+
+## 3. What to expect (estimates, not measured)
+
+| | Estimate |
+| --- | --- |
+| First job after ComfyUI starts | 1 to 3 minutes (loading models from disk) |
+| Generation, 20 steps, 768 × 512, with ControlNet | about 30 to 90 seconds |
+| Masked edit (crop around the mask) | usually faster than a generation, depending on mask size |
+| SketchForge backend memory | about 90 MB idle (measured with the profile, ComfyUI not running) |
+| ComfyUI memory | several GB of system RAM with `--lowvram`. 12 GB total is tight alongside a browser. |
+
+The backend renders at most 768 px on the long side (`COMFYUI_MAX_SIDE`) and scales the result back to 1200 × 800 before compositing. Protected pixels are never touched, whatever the model returns.
+
+## 4. Tuning and troubleshooting
+
+- **CUDA out of memory.** The job fails with `PROVIDER_EXECUTION_FAILED` and a hint. In order, try: set `COMFYUI_MAX_SIDE=640` (or 512), lower `steps` in the studio, and start ComfyUI with `--novram` (much slower). Close other GPU users too, such as games and some browser tabs.
+- **Windows starts paging, or the laptop crawls.** Set `COMFYUI_FREE_MEMORY_AFTER_JOB=true`. ComfyUI then unloads the models after every job, and each job reloads them (adding roughly 10 to 30 seconds).
+- **ComfyUI crashes or restarts mid-job.** No action needed. The backend notices that ComfyUI no longer knows the prompt (`PROVIDER_LOST_JOB`), or that the connection dropped (`PROVIDER_UNAVAILABLE`). It then pauses the queue until ComfyUI answers again, for up to `PROVIDER_RECOVERY_WAIT_MS` (2 minutes in the profile), and retries the job once (`JOB_MAX_ATTEMPTS=2`). The studio shows a `retrying` event.
+- **Jobs time out.** `JOB_TIMEOUT_MS` is 15 minutes in the profile. A timeout usually means ComfyUI is paging heavily: see the two items above.
+- **Low disk.** Uploads and new jobs return 507 when free space drops below `MIN_FREE_DISK_MB`. Results you discard are deleted, and cleanup runs every hour.
+- **Changing workflows.** See "Switching to ComfyUI later" in the [README](../README.md).
+
+## 5. Deployment limits
+
+The backend is built for **one person on one machine**. Before using it any other way, these need to change:
+
+- **Loopback only, no accounts.** It refuses non-loopback `HOST` values at startup, checks the `Host` header, and trusts only the configured browser origins. There is no login, no HTTPS and no per-user data. Putting it on a network or the internet would need authentication, TLS, per-user storage and a new threat model.
+- **One GPU, one worker.** Jobs run strictly one at a time. Waiting time grows linearly with the queue (`MAX_QUEUE` is 5 in the profile, 20 by default).
+- **One process.** SQLite in WAL mode, an in-memory event broker and in-memory rate limits all assume a single backend process. Don't run two copies on the same `DATA_DIR`.
+- **Not yet proven on real models.** The ComfyUI client, workflows, bindings, progress, recovery and diagnostics are tested only against a fake server that copies ComfyUI's API. Expect to adjust the workflow graphs, and possibly the bindings, the first time a real ComfyUI version runs them.
+- **Quality limits of SD 1.5.** Product renders at 768 × 512, upscaled to 1200 × 800, will be soft. Text, logos and fine mechanical detail are unreliable. Masked edits blend at the mask edge and depend on the inpainting model.
+- **ComfyUI keeps its own copies.** Uploaded inputs stay in ComfyUI's `input/sketchforge/` folder and results in `output/sketchforge/`. SketchForge doesn't delete them, so clear those folders now and then.
+- **Windows power settings.** Sleep or hibernation while a job runs kills the CUDA context. After waking, the job comes back through the recovery path above, or fails as `JOB_TIMEOUT`. Keep the laptop plugged in and awake during long sessions.
+- **The browser holds the projects.** Projects and versions live in the browser. The backend keeps only jobs (7 days) and the images they use. Clearing browser storage loses project history, even though the images remain on the backend until cleanup.
+- **No GPU metrics while running.** Diagnostics report VRAM and RAM as ComfyUI sees them when you ask. There is no history or alerting.

@@ -13,6 +13,8 @@ import { JobQueue } from './queue/jobQueue.ts';
 import { JobRunner } from './queue/runner.ts';
 import { AssetService } from './services/assets.ts';
 import { Cleanup } from './services/cleanup.ts';
+import { DiskGuard } from './services/diskGuard.ts';
+import { configureSharp } from './services/images.ts';
 import { Storage } from './services/storage.ts';
 
 export const VERSION: string = JSON.parse(readFileSync(path.join(BACKEND_ROOT, 'package.json'), 'utf8')).version;
@@ -28,6 +30,8 @@ export interface AppContext {
   provider: ImageProvider;
   queue: JobQueue;
   cleanup: Cleanup;
+  disk: DiskGuard;
+  startedAt: number;
   close(): Promise<void>;
 }
 
@@ -40,6 +44,7 @@ export interface ContextOptions {
 
 export async function createContext(config: Config, opts: ContextOptions = {}): Promise<AppContext> {
   const logger = opts.logger ?? createLogger(config.LOG_LEVEL);
+  configureSharp(config.SHARP_CONCURRENCY);
   const db = openDatabase(path.join(config.DATA_DIR, 'sketchforge.db'));
   const storage = new Storage(config.STORAGE_DIR);
   await storage.init();
@@ -51,6 +56,7 @@ export async function createContext(config: Config, opts: ContextOptions = {}): 
   const runner = new JobRunner(assets, provider);
   const queue = new JobQueue({ jobs, assets: assetRepo, broker, runner, provider, config, logger });
   const cleanup = new Cleanup(jobs, assets, config, logger);
+  const disk = new DiskGuard(storage, config.MIN_FREE_DISK_MB);
   queue.recover();
   if (opts.autoStart !== false) {
     queue.start();
@@ -69,6 +75,8 @@ export async function createContext(config: Config, opts: ContextOptions = {}): 
     provider,
     queue,
     cleanup,
+    disk,
+    startedAt: Date.now(),
     async close() {
       if (closed) return;
       closed = true;

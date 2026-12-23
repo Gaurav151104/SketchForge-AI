@@ -88,7 +88,7 @@ describe('cleanup', () => {
 
       const hour = 3_600_000;
       let summary = await srv.ctx.cleanup.run(Date.now() + hour);
-      assert.deepEqual(summary, { jobsDeleted: 0, resultsReleased: 1, assetsDeleted: 1 });
+      assert.deepEqual(summary, { jobsDeleted: 0, resultsReleased: 1, assetsDeleted: 1, orphanFilesDeleted: 0 });
       assert.equal((await srv.fetch(discardedDone.resultUrl)).status, 404);
       assert.equal((await json(await srv.fetch(`/api/jobs/${discarded.id}`))).resultUrl, null);
       assert.equal((await srv.fetch(keptDone.resultUrl)).status, 200);
