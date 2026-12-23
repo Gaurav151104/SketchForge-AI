@@ -2,7 +2,8 @@ import { pickArea } from './engine.mjs';
 import { combine, feather, maskPixels } from './selection.mjs';
 
 export const canvas = document.querySelector('#canvas');
-export const w = canvas.width, h = canvas.height;
+export const w = canvas.width,
+  h = canvas.height;
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 const overlay = document.querySelector('#mask').getContext('2d');
 const stroke = document.querySelector('#stroke').getContext('2d', { willReadFrequently: true });
@@ -95,34 +96,49 @@ export function drawing(settings, commit) {
     if (!drag || drag.tool === 'pick') return;
     const { doc, tool, size, start, last, selecting, mode } = drag;
     const g = selecting ? stroke : ctx;
-    const [x, y] = point(e), [sx, sy] = start;
-    const dx = Math.abs(x - sx), dy = Math.abs(y - sy);
+    const [x, y] = point(e),
+      [sx, sy] = start;
+    const dx = Math.abs(x - sx),
+      dy = Math.abs(y - sy);
     g.lineCap = g.lineJoin = 'round';
     g.lineWidth = tool === 'lasso' ? 3 : size;
-    g.strokeStyle = selecting ? (mode === 'subtract' ? '#fa541f' : '#1badd2')
-      : tool === 'erase' ? '#fff' : '#22221f';
+    g.strokeStyle = selecting
+      ? mode === 'subtract'
+        ? '#fa541f'
+        : '#1badd2'
+      : tool === 'erase'
+        ? '#fff'
+        : '#22221f';
     g.beginPath();
     if (tool === 'ellipse' || tool === 'box') {
       display(doc.image);
       drag.drew = dx >= 2 && dy >= 2;
       if (!drag.drew) return;
-      if (tool === 'ellipse') g.ellipse((sx+x)/2, (sy+y)/2, dx/2, dy/2, 0, 0, 2*Math.PI);
-      else g.roundRect(Math.min(x,sx), Math.min(y,sy), dx, dy, Math.min(dx,dy)*0.16);
+      if (tool === 'ellipse') g.ellipse((sx + x) / 2, (sy + y) / 2, dx / 2, dy / 2, 0, 0, 2 * Math.PI);
+      else g.roundRect(Math.min(x, sx), Math.min(y, sy), dx, dy, Math.min(dx, dy) * 0.16);
     } else {
       g.moveTo(...last);
       g.lineTo(x + 0.01, y + 0.01);
       if (tool === 'lasso') drag.path.lineTo(x, y);
     }
     g.stroke();
-    drag.last = [x,y];
+    drag.last = [x, y];
     drag.drew = true;
   }
   function start(e) {
     const { doc, tool, mode, size, selecting } = settings();
     if (doc.empty && (selecting || tool === 'erase')) return false;
     const start = point(e);
-    drag = { doc, tool, start, last: start, size, selecting,
-      mode: e.altKey ? 'subtract' : e.shiftKey ? 'add' : mode, path: new Path2D() };
+    drag = {
+      doc,
+      tool,
+      start,
+      last: start,
+      size,
+      selecting,
+      mode: e.altKey ? 'subtract' : e.shiftKey ? 'add' : mode,
+      path: new Path2D(),
+    };
     drag.path.moveTo(...start);
     document.querySelector('#guide').hidden = true;
     move(e);
@@ -136,7 +152,7 @@ export function drawing(settings, commit) {
     drag = null;
     if (!selecting) {
       const image = current();
-      const empty = tool === 'erase' && !image.data.some(v => v < 252);
+      const empty = tool === 'erase' && !image.data.some((v) => v < 252);
       commit({ image, empty, mask: emptyMask() });
       return;
     }
@@ -157,6 +173,5 @@ export function drawing(settings, commit) {
     }
     commit({ mask: combine(doc.mask, area, mode) });
   }
-  return { start, move, end, cancel, hand: () => settings().tool === 'hand',
-    active: () => Boolean(drag) };
+  return { start, move, end, cancel, hand: () => settings().tool === 'hand', active: () => Boolean(drag) };
 }

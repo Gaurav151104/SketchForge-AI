@@ -5,7 +5,10 @@ export function hydrate(doc) {
   return {
     original: empty ? null : image,
     mask: new Uint8Array(image.width * image.height),
-    feather: 0, parts: [], versions: [], parent: null,
+    feather: 0,
+    parts: [],
+    versions: [],
+    parent: null,
     ...doc,
   };
 }
@@ -14,8 +17,7 @@ export function hydrate(doc) {
 export async function checkpoint(doc, name) {
   const id = crypto.randomUUID();
   const version = { id, parent: doc.parent, name, pixels: await png(doc.image), empty: doc.empty };
-  return { ...doc, original: doc.original ?? doc.image,
-    parent: id, versions: [...doc.versions, version] };
+  return { ...doc, original: doc.original ?? doc.image, parent: id, versions: [...doc.versions, version] };
 }
 
 export function entries(doc) {
@@ -24,12 +26,13 @@ export function entries(doc) {
 }
 
 export async function pixels(doc, item) {
-  return item.image ?? await readImage(item.pixels, doc.image.width, doc.image.height, true);
+  return item.image ?? (await readImage(item.pixels, doc.image.width, doc.image.height, true));
 }
 
 export function populate(doc, restore) {
   const list = document.querySelector('#version-list');
-  const left = document.querySelector('#left'), right = document.querySelector('#right');
+  const left = document.querySelector('#left'),
+    right = document.querySelector('#right');
   for (const el of [list, left, right]) el.replaceChildren();
   const items = entries(doc);
   for (const [i, item] of items.entries()) {
@@ -42,7 +45,7 @@ export function populate(doc, restore) {
     const button = document.createElement('button');
     title.textContent = label;
     if (item.parent) {
-      const parent = items.findIndex(v => v.id === item.parent);
+      const parent = items.findIndex((v) => v.id === item.parent);
       const info = document.createElement('small');
       info.textContent = 'From version ' + (parent + 1);
       title.append(info);

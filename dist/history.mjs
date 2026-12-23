@@ -50,8 +50,14 @@ export class History {
     const w = prev.image.width;
     const image = diff(prev.image.data, next.image.data, w, 4);
     const mask = diff(prev.mask, next.mask, w, 1);
-    if (!image.length && !mask.length && prev.parent === next.parent &&
-        prev.empty === next.empty && prev.feather === next.feather) return;
+    if (
+      !image.length &&
+      !mask.length &&
+      prev.parent === next.parent &&
+      prev.empty === next.empty &&
+      prev.feather === next.feather
+    )
+      return;
     this.past.push({ image, mask, from: metadata(prev), to: metadata(next) });
     if (this.past.length > 12) this.past.shift();
     this.future.length = 0;
@@ -63,9 +69,11 @@ export class History {
     (redo ? this.past : this.future).push(entry);
     const { width, height, data } = doc.image;
     return {
-      ...doc, ...(redo ? entry.to : entry.from),
+      ...doc,
+      ...(redo ? entry.to : entry.from),
       image: entry.image.length
-        ? new ImageData(replay(data, entry.image, width * 4), width, height) : doc.image,
+        ? new ImageData(replay(data, entry.image, width * 4), width, height)
+        : doc.image,
       mask: replay(doc.mask, entry.mask, width),
     };
   }

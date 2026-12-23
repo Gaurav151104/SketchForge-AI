@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { combine, invert, feather, composite, maskPixels } from '../dist/selection.mjs';
 import { replay, diff, History } from '../dist/history.mjs';
+import { hydrate, entries, pixels } from '../dist/versions.mjs';
 import { anchored } from '../dist/viewport.mjs';
 
 test('binary union, subtraction, replacement and inversion never mutate the saved component', () => {
@@ -28,12 +29,13 @@ test('feathering ramps inward and preserves holes and disconnected islands', () 
 });
 
 test('external results preserve every protected channel at all feather settings', () => {
-  const width = 67, height = 35;
-  const data = Uint8ClampedArray.from({length: width * height * 4}, (_, i) => i % 251);
+  const width = 67,
+    height = 35;
+  const data = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => i % 251);
   const src = { width, height, data };
   const original = data.slice();
   const result = { ...src, data: new Uint8ClampedArray(data.length).fill(255) };
-  const mask = Uint8Array.from({length: width * height}, (_, i) => i % 7 < 4 ? 255 : 0);
+  const mask = Uint8Array.from({ length: width * height }, (_, i) => (i % 7 < 4 ? 255 : 0));
   for (const radius of [0, 1, 12, 32]) {
     const out = composite(src, result, mask, radius);
     assert.notDeepEqual(out, original);
@@ -79,9 +81,32 @@ test('selection history has bounded depth and branching invalidates redo', () =>
 
 test('pointer-relative zoom keeps the same document point under the fingers', () => {
   const view = { x: -70, y: -50, scale: 1.5 };
-  const from = { x: 120, y: 100 }, to = { x: 135, y: 140 };
+  const from = { x: 120, y: 100 },
+    to = { x: 135, y: 140 };
   const next = anchored(view, from, to, 2, 600, 400);
   for (const axis of ['x', 'y'])
     assert.equal((from[axis] - view[axis]) / view.scale, (to[axis] - next[axis]) / next.scale);
   assert.equal(anchored(view, from, to, 40, 600, 400).scale, 16);
+});
+
+test('legacy drafts acquire independent empty masks and a stable root image', async () => {
+  const image = { width: 3, height: 2, data: new Uint8ClampedArray(24).fill(20) };
+  const first = hydrate({ image, empty: false });
+  const second = hydrate({ image, empty: false });
+  first.mask.fill(255);
+  assert.deepEqual([...second.mask], [0, 0, 0, 0, 0, 0]);
+  first.image = { ...image, data: image.data.map((v) => v + 1) };
+  const [root, current] = entries(first);
+  assert.equal(root.id, 'root');
+  assert.equal(await pixels(first, root), image);
+  assert.equal(await pixels(first, current), first.image);
+});
+
+test('transparent result pixels never wipe out the selected base or its alpha', () => {
+  const src = { width: 2, height: 1, data: Uint8ClampedArray.of(20, 40, 60, 140, 30, 50, 60, 190) };
+  const candidate = { ...src, data: Uint8ClampedArray.of(55, 66, 99, 0, 255, 255, 255, 255) };
+  assert.deepEqual(
+    [...composite(src, candidate, Uint8Array.of(255, 255))],
+    [20, 40, 60, 140, 255, 255, 255, 190],
+  );
 });

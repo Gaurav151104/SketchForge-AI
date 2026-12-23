@@ -13,11 +13,29 @@ npm start
 Open [the studio homepage](http://127.0.0.1:4173/) in a modern browser. Serving the directory over HTTP lets the browser load ES modules and the rendering worker.
 
 - **Make a concept.** Choose Start sketching and Try a lamp outline. Select a color and Satin, Metal, or Fabric, then use Render sketch. Drag the Compare slider to see the difference.
-- **Edit a detail.** Open Aero Runner from the gallery. Click the orange heel and use Tint with Cobalt, then Apply finish. The blue overlay marks your selection. Use the tolerance slider and click again to adjust it. Brush select adds to an existing selection.
+- **Edit a detail.** Open Aero Runner from the gallery. Click the orange heel and choose Finish and use Tint with Cobalt, then Apply finish. The blue overlay marks your selection. Use the tolerance slider and click again to adjust it. Brush select adds to an existing selection.
 - **Use your own work.** Sketch closed shapes, or import a PNG, JPEG, or WebP up to 15 MB. The image is fitted onto a white 1200 × 800 canvas. Simple shapes with dark, continuous edges work best.
 - **Keep a copy.** Recent stores up to five designs in IndexedDB in the current browser. Undo and redo cover up to 12 changes during a session. Export PNG saves the current canvas without UI or selection overlays. Clearing site data removes the drafts.
 
 Keyboard shortcuts include P for pencil, O for ellipse, R for rounded rectangle, E for eraser, B for brush selection, W for color selection, and Escape to close comparison or clear a selection. Use Ctrl/Cmd+Z to undo and add Shift to redo.
+
+## Editor controls
+
+- **Move around.** Scroll over the canvas to zoom about the pointer. Hold Space and drag, use H for the hand, or pinch and pan with two fingers. Press 0 to fit or 1 for actual pixels. Use + and − to zoom and ? for the shortcut list.
+- **Select.** Trace with L to close a freehand lasso, brush with B, or pick a connected color with W. Choose Replace, Add or Subtract. Hold Shift to add or Alt to subtract during one gesture. Use [ and ] to resize the active brush. I inverts the selection. Escape clears it. Feathering softens only the inside edge.
+- **Keep components.** Choose Save selection and enter a name. The component stores a copy of the binary mask and its feather radius. Click its name to recall it, or Rename to relabel it. Components belong to the document and use canvas coordinates.
+- **Keep versions.** Press V to save a named PNG checkpoint, restore a previous one, or select any two entries for the comparison slider. Restore saves the current nonempty canvas first. New edits can branch from the restored checkpoint. Compare below the canvas shows the last image change. Versions capture artwork, while components remain available across versions.
+- **Storage.** Opening a different design starts a separate undo stack. The last five local drafts include saved versions and components. Older drafts are evicted. Clearing browser data removes them. Local storage is finite, so export important work separately.
+
+## Local image exchange
+
+1. Import an image or draw in the studio. Select a component. For a full replacement, clear any selection and press I.
+2. Open **Exchange** and export the current image and B&W mask separately. Both PNGs are 1200 × 800 regardless of screen zoom. The mask is opaque RGB black for protected pixels and white for editable pixels. Read a color channel, not the alpha channel, in the external tool.
+3. Preserve aspect ratio, registration and final dimensions. If a workflow pads or resizes internally, reverse the exact transform before exporting. Keep the same document, version and selection active in the studio.
+4. Use **Import result** for a matching PNG, JPEG or WebP. The studio rejects mismatched sizes and applies the candidate only inside the active mask, honoring the current inward feather. It saves before and after checkpoints. Use Compare, Undo or Versions to review.
+5. **Export original canvas** returns the fitted source PNG. **Download untouched upload** retrieves the actual original file, which may have different dimensions. A hand-drawn document establishes its original at the first saved checkpoint or render.
+
+The editor never contacts an inference server. Import checks dimensions but cannot tell if an external tool shifted the content. The pixel guarantee compares the current working image before import with the final composite outside the active mask. It does not compare the original upload's encoded bytes to a resized PNG.
 
 ## What the model does
 
@@ -37,15 +55,25 @@ The editable static application lives in `dist/`. The project has no bundler or 
 | File | Responsibility |
 | --- | --- |
 | `dist/index.html`, `dist/home.mjs` | Interactive comparisons, gallery and process playback |
-| `dist/studio.html`, `dist/studio.mjs` | Canvas tools, masks, history, comparison and export |
+| `dist/studio.html`, `dist/studio.mjs`, `dist/inspector.mjs` | Studio controls and orchestration |
 | `dist/engine.mjs`, `dist/render-worker.mjs` | Region detection, model inference and shading |
-| `dist/drafts.mjs` | Local drafts |
+| `dist/canvas.mjs`, `dist/viewport.mjs` | Pointer tools and view transforms |
+| `dist/selection.mjs`, `dist/exchange.mjs` | Masks, feathering, protected compositing and file exchange |
+| `dist/history.mjs`, `dist/versions.mjs` | Reversible tile patches and independent PNG snapshots |
+| `dist/drafts.mjs`, `dist/rendering.mjs` | Local persistence and reusable worker |
 | `dist/normals.mjs` | Trained weights used at runtime |
 | `training/train.py` | Reproducible training and holdout evaluation |
 | `tests/engine.test.mjs` | Automated tests for the editing engine |
 
 ```sh
 npm test
+```
+
+The Node suite includes editor regressions in `tests/editor.test.mjs`. For optional browser checks with locally installed Chrome and Playwright Core, run the following from the project root. These checks use an isolated browser context, fulfill file requests from the checkout and require no AI service.
+
+```sh
+npm install --no-save --package-lock=false playwright-core
+node scripts/check-studio.cjs
 ```
 
 To retrain optionally, use a Python 3.12 virtual environment from the project root. This replaces the bundled weights.

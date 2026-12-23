@@ -18,20 +18,25 @@ function surface(width, height) {
 export function png(image) {
   const g = surface(image.width, image.height);
   g.putImageData(image, 0, 0);
-  return new Promise((resolve, reject) => g.canvas.toBlob(
-    blob => blob ? resolve(blob) : reject(Error('PNG export failed.')), 'image/png'));
+  return new Promise((resolve, reject) =>
+    g.canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error('PNG export failed.'))), 'image/png'),
+  );
 }
 
 export async function exportPNG(doc, kind) {
   const { width, height } = doc.image;
-  const image = kind === 'mask' ? new ImageData(maskPixels(doc.mask), width, height)
-    : kind === 'original' ? doc.original : doc.image;
+  const image =
+    kind === 'mask'
+      ? new ImageData(maskPixels(doc.mask), width, height)
+      : kind === 'original'
+        ? doc.original
+        : doc.image;
   const name = doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   download(await png(image), name + '-' + kind + '.png');
 }
 
 export async function readImage(file, w, h, exact = false) {
-  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 15 * 1024 ** 2)
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 15 * 1024 ** 2)
     throw Error('Choose a PNG, JPEG or WebP up to 15 MB.');
   const img = await createImageBitmap(file);
   try {
@@ -43,9 +48,10 @@ export async function readImage(file, w, h, exact = false) {
       g.fillStyle = 'white';
       g.fillRect(0, 0, w, h);
     }
-    const scale = img.width === w && img.height === h ? 1 : Math.min(w/img.width, h/img.height) * 0.94;
-    const dw = img.width * scale, dh = img.height * scale;
-    g.drawImage(img, (w-dw)/2, (h-dh)/2, dw, dh);
+    const scale = img.width === w && img.height === h ? 1 : Math.min(w / img.width, h / img.height) * 0.94;
+    const dw = img.width * scale,
+      dh = img.height * scale;
+    g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
     return g.getImageData(0, 0, w, h);
   } finally {
     img.close();
