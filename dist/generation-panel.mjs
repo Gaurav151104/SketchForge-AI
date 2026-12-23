@@ -33,7 +33,10 @@ export function generatePanel(doc, commit, hint) {
     controls();
   };
   $('mode').value = 'demo';
-  $('mode').querySelector('[value=server]').disabled = location.protocol === 'file:';
+  const local = ['http://127.0.0.1:4173','http://localhost:4173'].includes(location.origin);
+  const option = $('mode').querySelector('[value=server]');
+  option.disabled = !local;
+  if (!local) option.textContent = 'Local backend (run Studio on port 4173)';
   $('scope').textContent = mask ? 'Selected area · ' + doc.feather + ' px feather' : 'Full canvas';
   $('mode').onchange = reset;
   $('prompt').value = mask ? 'Change the selected material to dark blue suede. Preserve seams and outlines.'
@@ -52,6 +55,16 @@ export function generatePanel(doc, commit, hint) {
   };
   $('start').onclick = async () => {
     if (controller || result) return;
+    const params = {};
+    if (server()) for (const key of ['seed','steps','strength']) {
+      const input = $(key);
+      if (!input.validity.valid) {
+        input.closest('details').open = true;
+        input.reportValidity();
+        return;
+      }
+      if (input.value !== '') params[key] = input.valueAsNumber;
+    }
     const prompt = $('prompt').value.trim();
     if (server() && !prompt) return notify('Enter a prompt first.');
     controller = new AbortController();
@@ -63,7 +76,7 @@ export function generatePanel(doc, commit, hint) {
       let pixels;
       if (server()) {
         ({pixels,label} = await generateLocal({ image: base, mask, feather: doc.feather,
-          prompt, signal, notify, clientRef: doc.id, terminal: value => { finished = value; }, started: id => { job = id; } }));
+          prompt, params, signal, notify, clientRef: doc.id, terminal: value => { finished = value; }, started: id => { job = id; } }));
       } else {
         await new Promise(resolve => requestAnimationFrame(resolve));
         signal.throwIfAborted();

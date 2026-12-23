@@ -128,6 +128,7 @@
           <button data-panel="selection">Selection</button>
           <button data-panel="exchange">Exchange</button>
         </nav>
+        <button id="inspect" class="pill" disabled aria-haspopup="dialog">Clean sketch</button>
         <button id="generate" class="pill dark" disabled aria-haspopup="dialog">Generate</button>
         <section class="setting" id="tool-controls">
           <h3 id="tool">Pencil</h3>
@@ -163,7 +164,7 @@
         <section class="setting panel" id="exchange" hidden>
           <h3>Image exchange</h3>
           <a class="wide" href="sketch-inspector.html" target="_blank" rel="noopener">Open Sketch Inspector ↗</a>
-          <p>Export the canvas, clean it in the inspector, then import the accepted PNG as a new design.</p>
+          <p>For automatic framing, open the standalone inspector. Clean sketch keeps the current framing.</p>
           <p>
             1200 × 800 px · PNG<br />Export the canvas and mask separately. Keep the same canvas and selection
             until import.
@@ -203,6 +204,21 @@
         </div>
       </aside>
     </main>
+    <dialog id="clean-dialog" aria-labelledby="clean-title">
+      <h3 id="clean-title">Clean sketch</h3>
+      <p>Convert the whole canvas to black and white. Applying clears the active selection and keeps saved masks.</p>
+      <canvas id="clean-preview" width="1200" height="800" aria-label="Original on left, cleaned strokes on right"></canvas>
+      <label>Compare original and cleanup <input type="range" id="clean-split" min="0" max="100"></label>
+      <div>
+        <label>Threshold <input type="range" id="clean-offset" min="1" max="45"></label>
+        <label><input type="checkbox" id="clean-noise"> Remove specks</label>
+        <label><input type="checkbox" id="clean-repair"> Bridge small gaps</label>
+        <label><input type="checkbox" id="clean-markers"> Mark open ends</label>
+      </div>
+      <p id="clean-status" role="status"></p>
+      <div><button id="clean-cancel" class="pill">Cancel</button>
+        <button id="clean-apply" class="pill orange" disabled>Apply cleanup</button></div>
+    </dialog>
     <dialog id="gen-dialog" aria-labelledby="gen-title">
       <div class="gen-row">
         <h3 id="gen-title">Generate</h3>
@@ -221,7 +237,13 @@
           </select>
           <fieldset id="gen-settings">
             <label id="gen-color-wrap">Preview colour<input id="gen-color" type="color" value="#355bbf"></label>
-            <label id="gen-prompt-wrap" hidden>Prompt<textarea id="gen-prompt" maxlength="1000" rows="5"></textarea></label>
+            <div id="gen-prompt-wrap" hidden><label>Prompt<textarea id="gen-prompt" maxlength="1000" rows="5"></textarea></label>
+              <details><summary>Generation settings</summary>
+                <label>Seed<input id="gen-seed" type="number" min="0" max="4294967295" placeholder="Random"></label>
+                <label>Steps<input id="gen-steps" type="number" min="1" max="50" placeholder="20"></label>
+                <label>Strength<input id="gen-strength" type="number" min="0" max="1" step="any" placeholder="0.75"></label>
+              </details>
+            </div>
           </fieldset>
           <div id="gen-state" role="status"></div>
           <button class="pill orange" id="gen-start">Preview demo</button>

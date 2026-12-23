@@ -1034,3 +1034,14 @@ dialog p,
   .gen-layout {grid-template-columns:1fr;gap:14px}
   #gen-image {max-height:32vh;object-fit:contain;background:white}
 }
+
+#inspect {width:100%;margin-top:12px;border:1px solid currentColor}
+#inspect + #generate {margin-top:8px}
+#clean-dialog {width:min(820px,95vw);max-height:94dvh;overflow:auto}
+#clean-dialog > div {display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+#clean-dialog label {display:flex;align-items:center;gap:6px;font-size:13px}
+#clean-preview {display:block;position:static;width:100%;height:auto;max-height:48dvh;object-fit:contain;margin:10px auto}
+#clean-split {flex:1;min-width:50px}
+#clean-dialog p,#clean-dialog > label,#gen-prompt-wrap details {margin:12px 0}
+#gen-prompt-wrap summary {cursor:pointer;font-size:14px}
+#gen-prompt-wrap input {width:100%;padding:6px;border:1px solid #bbb;border-radius:6px}

@@ -121,7 +121,7 @@ export function watchJob(id, signal, notify, Stream = globalThis.EventSource) {
   });
 }
 
-export async function generateLocal({image, mask, feather, prompt, signal, notify, started, clientRef, terminal}) {
+export async function generateLocal({image, mask, feather, prompt, params, signal, notify, started, clientRef, terminal}) {
   const status = await request('/status', signal);
   const provider = status.provider?.name ?? status.provider;
   if (!['mock','comfyui'].includes(String(provider).toLowerCase()))
@@ -142,7 +142,7 @@ export async function generateLocal({image, mask, feather, prompt, signal, notif
   signal.throwIfAborted();
   // Let creation return its ID even if Cancel is pressed while the request is in flight.
   const job = await request('/jobs', null, {
-    type: mask ? 'edit' : 'generate', inputAssetId, maskAssetId, prompt,
+    type: mask ? 'edit' : 'generate', inputAssetId, maskAssetId, prompt, params,
     clientRef,
   });
   const id = pathID(job.id);

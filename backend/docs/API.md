@@ -1,0 +1,193 @@
+# SketchForge backend: API integration guide
+
+This guide is for the studio frontend. The API runs on the same machine as the browser and is only reachable over loopback.
+
+- **Base URL:** `http://127.0.0.1:8787/api`
+- **Allowed browser origins:** `http://127.0.0.1:4173` and `http://localhost:4173`. Change them with `ALLOWED_ORIGINS`.
+- **Bodies:** JSON, except uploads, which are `multipart/form-data`.
+- **Errors:** every error has this shape:
+  ```json
+  { "error": { "code": "CANVAS_SIZE_MISMATCH", "message": "Images must be exactly 1200 × 800 pixels…", "details": {} } }
+  ```
+  Branch on `code`. `message` is written to be shown to the user.
+
+## 1. The contract in brief
+
+| Rule | Detail |
+| --- | --- |
+| Canvas | Every sketch and mask must be **exactly 1200 × 800**. Nothing is resized, so the mask stays aligned with the image. |
+| Image formats | PNG, JPEG or WebP, up to 15 MB and 32 megapixels. The type is detected from the file contents. Files are re-encoded to PNG, which removes EXIF and other metadata. |
+| Mask | Opaque black and white, as the Exchange panel exports it. White (red channel ≥ 128) is editable and black is protected. Transparent pixels count as protected. Stored as binary 0 or 255. |
+| Edit result | A full 1200 × 800 PNG. Protected pixels are **byte-identical** to the input. Editable pixels come from the model, composited with a **hard edge**. |
+| Feathering | **Applied once, by the studio.** The backend never feathers. Import the result with `applyResult(doc, blob)`, which composites inside the active mask with the user's inward feather. |
+| Projects and versions | Stay in IndexedDB. The backend stores only job inputs and outputs. `clientRef` can hold your project id for filtering. |
+| Retention | Finished jobs are kept for 7 days. Discarded candidates are removed within about an hour. Uploads no job uses are removed after 24 hours. Copy accepted results into the project; don't keep server URLs. |
+
+## 2. Typical flow
+
+```js
+const API = 'http://127.0.0.1:8787/api';
+
+async function call(path, init) {
+  const res = await fetch(API + path, init);
+  if (res.status === 204) return null;
+  const body = await res.json();
+  if (!res.ok) throw Object.assign(new Error(body.error.message), body.error, { status: res.status });
+  return body;
+}
+
+// 1. Upload the working canvas, and the mask for edits. Identical files are deduplicated.
+async function uploadPng(blob, kind /* 'sketch' | 'mask' */) {
+  const form = new FormData();
+  form.append('kind', kind);
+  form.append('file', blob, `${kind}.png`);
+  return call('/assets', { method: 'POST', body: form }); // { id, url, coverage? … }
+}
+
+// 2. Create a job.
+const sketch = await uploadPng(await png(doc.image), 'sketch');
+const mask = await uploadPng(await png(new ImageData(maskPixels(doc.mask), 1200, 800)), 'mask');
+const job = await call('/jobs', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    type: 'edit', // or 'generate' (omit maskAssetId)
+    inputAssetId: sketch.id,
+    maskAssetId: mask.id,
+    prompt: 'cobalt blue suede heel counter',
+    negativePrompt: 'blurry, text', // optional
+    params: { seed: 1234, steps: 20, strength: 0.75 }, // all optional
+    clientRef: doc.id, // optional: your project id
+  }),
+});
+
+// 3. Follow progress.
+const es = new EventSource(API + `/jobs/${job.id}/events`);
+es.addEventListener('position', (e) => showQueuePosition(JSON.parse(e.data).position));
+es.addEventListener('progress', (e) => showProgress(JSON.parse(e.data).progress)); // 0–1
+es.addEventListener('retrying', (e) => showNotice('Retrying…'));
+es.addEventListener('succeeded', async (e) => {
+  es.close();
+  const { resultUrl } = JSON.parse(e.data);
+  const blob = await (await fetch('http://127.0.0.1:8787' + resultUrl)).blob();
+  const image = await applyResult(doc, blob); // studio composite: mask + feather, applied once
+  // Show it as a candidate; on Accept commit it as a version and call /accept, else /discard.
+});
+es.addEventListener('failed', (e) => { es.close(); showError(JSON.parse(e.data).error); });
+es.addEventListener('canceled', () => es.close());
+
+// 4. Record the designer's decision.
+await call(`/jobs/${job.id}/accept`, { method: 'POST' }); // or /discard
+```
+
+For a **generate** job the result is a complete new image, so use `readImage(blob, 1200, 800, true)` instead of `applyResult`.
+
+Always call `es.close()` on a terminal event. If the browser reconnects to a finished job anyway, the server answers 204, which stops `EventSource` from retrying.
+
+## 3. Endpoints
+
+### Service
+
+| Method & path | Response |
+| --- | --- |
+| `GET /health` | `{ ok: true, version }`. Liveness only. |
+| `GET /status` | Provider name, `ok`, `detail` and `capabilities` (`{ generate, edit, maxSide, local }`), plus `info` (GPU name and VRAM for ComfyUI). Also queue counts (`queued`, `running`, `max`), `canvas` and `limits`. Use `provider.ok` to enable the Generate button and `provider.detail` to explain why it is disabled. |
+| `GET /providers` | The active provider and the ones available. |
+
+### Assets
+
+| Method & path | Notes |
+| --- | --- |
+| `POST /assets` | multipart with `kind` (`sketch` or `mask`) and `file`. Returns **201** for new content or **200** for an existing duplicate. The body is `{ id, kind, width, height, bytes, sha256, url, thumbnailUrl, createdAt }`, plus `coverage` (fraction editable) for masks. |
+| `GET /assets/:id` | The PNG. Immutable, with an `ETag`, so `If-None-Match` returns 304. Works cross-origin with `fetch` and `<img crossorigin="anonymous">`. |
+| `GET /assets/:id/thumbnail` | WebP, at most 300 × 200. |
+| `GET /assets/:id/meta` | The same JSON as the upload response. |
+
+The inputs for a job can be an uploaded **sketch** or an earlier **result** (to chain edits). Masks must be assets uploaded as `mask`.
+
+### Jobs
+
+| Method & path | Notes |
+| --- | --- |
+| `POST /jobs` | Body as in the flow above. `prompt` is 1–1000 characters. `params.seed` is 0–4294967295 (random if left out). `params.steps` is 1–50 (default 20). `params.strength` is 0–1 (default 0.75): ControlNet weight for generate, denoise for edit. Unknown fields are rejected. Returns **202** with the job and a `Location` header. |
+| `GET /jobs` | Query: `clientRef`, `status`, `limit` (1–100, default 20) and `before` (a cursor: the `nextCursor` from the previous page). Returns `{ jobs, nextCursor }`, newest first. |
+| `GET /jobs/:id` | One job (shape below). |
+| `GET /jobs/:id/events` | The SSE stream (section 4). |
+| `POST /jobs/:id/cancel` | A queued job returns **200** with `status: "canceled"`. A running job returns **202** with `cancelRequested: true`, and the stream then sends `canceled`. A job that already finished returns 409 `JOB_FINISHED`. |
+| `POST /jobs/:id/retry` | Body `{ seed? }`. Starts a **new** job linked by `retryOf`. Failed or canceled jobs keep their seed. A succeeded job gets a new random seed, which makes this a "try another variation" action. Returns 202. |
+| `POST /jobs/:id/accept` / `discard` | Only for `succeeded` jobs. Repeating the same call is harmless. Changing the decision returns 409 `DECISION_FINAL`. Discarding frees the result file. |
+| `DELETE /jobs/:id` | Only for finished jobs. Also deletes the result if nothing else uses it. Returns 204. |
+
+The job object:
+
+```json
+{
+  "id": "…", "type": "edit", "status": "queued|running|succeeded|failed|canceled",
+  "provider": "mock", "prompt": "…", "negativePrompt": null,
+  "params": { "seed": 1234, "steps": 20, "strength": 0.75 },
+  "inputAssetId": "…", "maskAssetId": "…", "resultAssetId": null, "resultUrl": null,
+  "clientRef": "…", "decision": null, "progress": 0, "position": 1,
+  "attempts": 0, "maxAttempts": 2, "cancelRequested": false, "retryOf": null,
+  "error": null, "eventsUrl": "/api/jobs/…/events",
+  "createdAt": "…", "startedAt": null, "finishedAt": null
+}
+```
+
+`error` is `{ code, message, retryable }` when a job failed. `position` is the job's place in the queue, counting from 1, or `null` when it isn't queued.
+
+## 4. Progress events (SSE)
+
+Every event's `data` is JSON and includes `jobId`. Stored events carry an `id:`. The browser sends that id back as `Last-Event-ID` when it reconnects, and the server replays only what was missed. A `?lastEventId=` query parameter works the same way.
+
+| Event | Data | Notes |
+| --- | --- | --- |
+| `queued` | `{ position }` | When the job is created, and again after an automatic retry. |
+| `position` | `{ position }` | No id (not stored). Sent when the queue moves. |
+| `started` | `{ attempt, provider }` | |
+| `progress` | `{ step, total, phase, progress }` | `phase` is `queued` or `sampling`. `progress` is 0–1. |
+| `retrying` | `{ attempt, maxAttempts, delayMs, error }` | A temporary provider error. The job is queued again after `delayMs`. |
+| `requeued` | `{ reason, position }` | `shutdown` or `interrupted`: the server restarted, and the job will continue. |
+| `succeeded` | `{ resultAssetId, resultUrl }` | Terminal. |
+| `failed` | `{ error: { code, message, retryable } }` | Terminal. |
+| `canceled` | `{ reason }` | Terminal. |
+
+The server sends a heartbeat comment every 15 seconds.
+
+## 5. Error codes
+
+**Request errors** (an HTTP error response):
+
+| HTTP | Codes |
+| --- | --- |
+| 400 | `VALIDATION_FAILED` (with `details[]`), `INVALID_JSON`, `UPLOAD_INVALID`, `INPUT_INVALID`, `MASK_INVALID`, `MASK_NOT_ALLOWED` |
+| 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` |
+| 404 | `NOT_FOUND`, `ROUTE_NOT_FOUND` |
+| 409 | `JOB_FINISHED`, `JOB_ACTIVE`, `JOB_NOT_SUCCEEDED`, `DECISION_FINAL` |
+| 413 | `FILE_TOO_LARGE`, `IMAGE_TOO_LARGE`, `BODY_TOO_LARGE` |
+| 415 | `UNSUPPORTED_IMAGE`, `UNSUPPORTED_MEDIA_TYPE` |
+| 422 | `CANVAS_SIZE_MISMATCH` (`details: { width, height }`), `MASK_EMPTY`, `IMAGE_DECODE_FAILED`, `UNSUPPORTED_JOB_TYPE` |
+| 429 | `QUEUE_FULL` (20 active jobs), `RATE_LIMITED` (with a `Retry-After` header) |
+| 500 | `INTERNAL` |
+
+**Job errors** (`job.error.code` and the `failed` event):
+
+| Code | Meaning | Automatic retry |
+| --- | --- | --- |
+| `PROVIDER_UNAVAILABLE` | ComfyUI isn't running or can't be reached | yes |
+| `PROVIDER_BAD_OUTPUT` | The provider returned no image or an unreadable one | yes |
+| `PROVIDER_HTTP_ERROR` | ComfyUI returned an unexpected HTTP status | only for 5xx |
+| `PROVIDER_EXECUTION_FAILED` | The workflow failed, for example the GPU ran out of memory (the message includes a hint) | no |
+| `WORKFLOW_INVALID` | ComfyUI rejected the workflow, for example a missing model | no |
+| `RESULT_UNCHANGED` | The selected pixels didn't change | no |
+| `JOB_TIMEOUT` | Longer than `JOB_TIMEOUT_MS` (10 minutes by default) | no |
+| `INTERRUPTED` | The server stopped mid-job and no attempts were left | no |
+| `INPUT_MISSING` | An input asset was cleaned up | no |
+| `MOCK_FAILURE` | Simulated failure (`MOCK_FAIL_RATE`) | yes |
+
+The **Retry** button can call `POST /jobs/:id/retry` for any finished job, whatever its code.
+
+## 6. Security notes for the UI
+
+- The API trusts only loopback hosts and the configured origins. A page on any other site gets 403, even for simple requests that wouldn't trigger a CORS preflight.
+- Images leave the browser only to this local backend, and from there only to the local ComfyUI. `status.provider.capabilities.local` is `false` if ComfyUI was configured on another machine. Before the first Generate, tell the user where the images go.
+- Mock results show a **MOCK PREVIEW** badge (generate) or a diagonal hatch (edit), and `job.provider` is `"mock"`. Label them in the UI so nobody mistakes them for real output.

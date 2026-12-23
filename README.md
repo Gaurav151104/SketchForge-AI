@@ -44,7 +44,25 @@ Open **Projects** to search by name and see previews in last-edited order. Renam
 4. Use **Import result** for a matching PNG, JPEG or WebP. The studio rejects mismatched sizes and applies the candidate only inside the active mask, honoring the current inward feather. It saves before and after checkpoints. Use Compare, Undo or Versions to review.
 5. **Export original canvas** returns the fitted source PNG. **Download untouched upload** retrieves the actual original file, which may have different dimensions. A hand-drawn document establishes its original at the first saved checkpoint or render.
 
-The editor never contacts an inference server. Import checks dimensions but cannot tell if an external tool shifted the content. The pixel guarantee compares the current working image before import with the final composite outside the active mask. It does not compare the original upload's encoded bytes to a resized PNG.
+Manual import and the offline demo do all processing in the browser. Import checks dimensions but cannot tell if an external tool shifted the content. The pixel guarantee compares the current working image before import with the final composite outside the active mask. It does not compare the original upload's encoded bytes to a resized PNG.
+
+## Clean and preview a sketch
+
+Choose **Clean sketch** to compare your drawing with a black-and-white version. Orange markers flag open ends. Gap repair is optional. Applying creates checkpoints and clears the active selection. Saved masks stay aligned because the canvas keeps its framing.
+
+**Generate** opens an offline demo by default. To test the job workflow, use Node.js 24 and leave the root server running. In another terminal run the following commands.
+
+```sh
+cd backend
+npm ci
+npm start
+```
+
+Open [Studio](http://127.0.0.1:4173/studio.html?new) and choose **Generate → Local backend**. Submit a drawing for a full preview or select a part first for a masked edit. The default mock provider needs no models or keys and does not perform AI inference. Review the preview before accepting. See the [backend guide](backend/README.md) for optional ComfyUI setup.
+
+Run `npm test` at the root and `npm run check` inside backend. With both servers running in mock mode, Chrome and playwright-core available, run `node tests/check-integration.cjs` at the root. Set CHROME_PATH to use another Chromium executable.
+
+For a static website, publish only `dist/`. Hosted visitors can use the editor and offline demo. The local API is enabled only from the two default loopback origins on port 4173. Keep the backend private.
 
 ## What the model does
 

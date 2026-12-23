@@ -1,3 +1,4 @@
+import { cleanupPanel } from './cleanup.mjs';
 import { generatePanel } from './generation-panel.mjs';
 import { designs } from './catalog.mjs';
 import { Autosave, storageMessage } from './drafts.mjs';
@@ -39,7 +40,7 @@ function update() {
     $('#' + id).disabled = !selected;
   $('#invert').disabled = doc.empty;
   $('#apply').disabled = busy || doc.empty || (!selected && (selecting() || doc.photo));
-  $('#generate').disabled = busy || doc.empty;
+  $('#inspect').disabled = $('#generate').disabled = busy || doc.empty;
   $('#open-lab').disabled = $('#apply').disabled;
   $('#apply').textContent = busy
     ? 'Working…'
@@ -169,6 +170,18 @@ $('#apply').onclick = () =>
     }
     hint('Finish applied. Compare or select another detail.');
   });
+
+$('#inspect').onclick = () => run(async () => {
+  if (doc.empty) return;
+  stopCompare();
+  const image = await cleanupPanel(doc.image);
+  if (!image) return;
+  const base = await checkpoint(doc, 'Before cleanup');
+  const next = await checkpoint({ ...base, image, empty: false }, 'Cleaned sketch');
+  commit({ ...next, mask: emptyMask() });
+  setTool('pen');
+  hint('Sketch cleaned. Compare or undo to review the changes.');
+});
 
 $('#generate').onclick = () => {
   if (busy || draw.active() || doc.empty) return;
