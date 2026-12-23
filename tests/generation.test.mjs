@@ -42,3 +42,56 @@ test('an unknown provider cannot receive artwork',async t=>{
   await assert.rejects(generateLocal({signal:new AbortController().signal}),/Unsupported/);
   assert.equal(seen.length,1);
 });
+
+import {watchJob} from '../dist/generation.mjs';
+
+test('SSE shows queue position, percentage and retry, then closes on success', async () => {
+  let stream;
+  class Events extends EventTarget {
+    constructor(url) { super(); stream = this; this.url = url; }
+    close() { this.closed = true; }
+    emit(type, data) { this.dispatchEvent(new MessageEvent(type, {data:JSON.stringify(data)})); }
+  }
+  const log = [];
+  const job = watchJob('a12', new AbortController().signal, line => log.push(line), Events);
+  assert.equal(stream.url,'http://127.0.0.1:8787/api/jobs/a12/events');
+  stream.emit('queued',{position:2});
+  stream.emit('progress',{progress:0.54});
+  stream.emit('retrying',{});
+  stream.emit('succeeded',{resultUrl:'/api/assets/img'});
+  assert.equal((await job).resultUrl,'/api/assets/img');
+  assert.deepEqual(log,['Queue position 2','54%','Retrying…']);
+  assert.equal(stream.closed,true);
+});
+
+test('cancel closes the event stream immediately', async () => {
+  const ac = new AbortController();
+  let closed = false;
+  class Stream extends EventTarget { close(){ closed = true; } }
+  const watching = watchJob('test',ac.signal,()=>{},Stream);
+  ac.abort();
+  await assert.rejects(watching,{name:'AbortError'});
+  assert.ok(closed);
+});
+
+test('a closed event stream recovers the terminal job snapshot',async t=>{
+  let stream;
+  class Stream extends EventTarget {
+    constructor(){ super(); stream=this; this.readyState=2; }
+    close(){}
+  }
+  t.mock.method(globalThis,'fetch',async ()=>Response.json({status:'failed',error:{message:'Stopped'}}));
+  const job = watchJob('test',new AbortController().signal,()=>{},Stream);
+  stream.onerror();
+  assert.equal((await job).error.message,'Stopped');
+});
+
+test('unavailable or remote providers receive no files',async t=>{
+  let provider;
+  const calls = t.mock.method(globalThis,'fetch',async ()=>Response.json({provider}));
+  for(const ok of [false,true]){
+    provider={name:'comfyui',ok,capabilities:{local:false}};
+    await assert.rejects(generateLocal({signal:new AbortController().signal}),/unavailable|local provider/);
+  }
+  assert.equal(calls.mock.callCount(),2);
+});

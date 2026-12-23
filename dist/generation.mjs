@@ -1,4 +1,4 @@
-import { png, readImage } from './exchange.mjs';
+import { png, readImage, applyResult } from './exchange.mjs';
 import { composite, maskPixels } from './selection.mjs';
 import { finish } from './engine.mjs';
 
@@ -32,7 +32,7 @@ export function decision(id, action) {
   return request('/jobs/' + pathID(id) + '/' + action, null, {});
 }
 
-// Server owns feathering. Recheck the hard boundary without feathering a second time.
+// Offline previews have already applied feathering. Enforce the hard boundary again.
 export function protectedResult(base, candidate, mask) {
   if (candidate.width !== base.width || candidate.height !== base.height ||
       candidate.data.length !== base.data.length) throw Error('Result dimensions changed.');
@@ -54,11 +54,81 @@ function pause(signal) {
   });
 }
 
-export async function generateLocal({image, mask, feather, prompt, signal, notify, started}) {
+export function progressText(state) {
+  if (state.status === 'retrying') return 'Retrying…';
+  if (state.position) return 'Queue position ' + state.position;
+  if (Number.isFinite(state.progress)) return Math.round(state.progress * 100) + '%';
+  return state.status;
+}
+
+// Native EventSource handles replay. Fall back to job snapshots if the stream ends
+// without a terminal event (including 204), stalls, or cannot be opened.
+export function watchJob(id, signal, notify, Stream = globalThis.EventSource) {
+  const path = '/jobs/' + pathID(id);
+  return new Promise((resolve, reject) => {
+    let stream, fallback, done = false, polling = false;
+    const finish = (state, error) => {
+      if (done) return;
+      done = true;
+      stream?.close();
+      clearTimeout(fallback);
+      clearTimeout(deadline);
+      signal.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve(state);
+    };
+    const abort = () => finish(null, signal.reason);
+    const deadline = setTimeout(() => finish(null, Error('Local job timed out.')), 900000);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, {once:true});
+    function receive(state) {
+      if (done) return;
+      if (['succeeded','failed','canceled'].includes(state.status)) return finish(state);
+      notify(progressText(state));
+    }
+    async function poll() {
+      if (polling || done) return;
+      polling = true;
+      stream?.close();
+      clearTimeout(fallback);
+      try {
+        while (!done) {
+          receive(await request(path, signal));
+          if (!done) await pause(signal);
+        }
+      } catch (err) { finish(null, err); }
+    }
+    if (!Stream) return poll();
+    try { stream = new Stream(api + path + '/events'); }
+    catch { return poll(); }
+    function arm() {
+      clearTimeout(fallback);
+      fallback = setTimeout(poll, 20000);
+    }
+    arm();
+    stream.onerror = () => { if (stream.readyState === 2) poll(); };
+    for (const status of ['queued','position','started','progress','retrying','requeued','succeeded','failed','canceled']) {
+      stream.addEventListener(status, event => {
+        if (done || polling) return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data.jobId && data.jobId !== id) return poll();
+          arm();
+          receive({...data,status});
+        } catch { poll(); }
+      });
+    }
+  });
+}
+
+export async function generateLocal({image, mask, feather, prompt, signal, notify, started, clientRef, terminal}) {
   const status = await request('/status', signal);
   const provider = status.provider?.name ?? status.provider;
   if (!['mock','comfyui'].includes(String(provider).toLowerCase()))
     throw Error('Unsupported local provider. Check the server configuration.');
+  if (status.provider.ok !== true) throw Error(status.provider.detail || 'Provider is unavailable.');
+  if (status.provider.capabilities?.local !== true) throw Error('Choose a local provider before sending artwork.');
+  if (status.provider.capabilities[mask ? 'edit' : 'generate'] === false) throw Error('Provider does not support this job.');
   const label = String(provider).toLowerCase() === 'mock' ? 'Mock · no AI' : 'ComfyUI';
   const upload = async (frame, kind) => {
     const form = new FormData();
@@ -73,24 +143,19 @@ export async function generateLocal({image, mask, feather, prompt, signal, notif
   // Let creation return its ID even if Cancel is pressed while the request is in flight.
   const job = await request('/jobs', null, {
     type: mask ? 'edit' : 'generate', inputAssetId, maskAssetId, prompt,
-    params: { feather: mask ? feather : 0 },
+    clientRef,
   });
   const id = pathID(job.id);
   started(id);
-  const deadline = Date.now() + 15 * 60 * 1000;
-  while (true) {
-    signal.throwIfAborted();
-    const state = await request('/jobs/' + id, signal);
-    if (state.status === 'succeeded') {
-      const blob = await request('/assets/' + pathID(state.resultAssetId), signal, undefined, true);
-      const candidate = await readImage(blob, image.width, image.height, true);
-      return {label, pixels: protectedResult(image, candidate, mask)};
-    }
-    if (state.status === 'failed' || state.status === 'canceled')
-      throw Error(state.error?.message || 'Job ' + state.status);
-    if (Date.now() >= deadline) throw Error('Local job timed out.');
-    const p = state.progress;
-    notify(label + ' · ' + state.status + (p?.total ? ' · Step ' + p.step + ' of ' + p.total : ''));
-    await pause(signal);
+  const state = await watchJob(id, signal, text => notify(label + ' · ' + text));
+  terminal?.(state.status);
+  if (state.status !== 'succeeded') throw Error(state.error?.message || 'Job ' + state.status);
+  const asset = state.resultAssetId ?? /^\/api\/assets\/([a-zA-Z0-9_-]+)$/.exec(state.resultUrl)?.[1];
+  const blob = await request('/assets/' + pathID(asset), signal, undefined, true);
+  if (mask) {
+    const edited = await applyResult({image,mask,feather}, blob);
+    return {label,pixels:edited.data};
   }
+  const candidate = await readImage(blob, image.width, image.height, true);
+  return {label,pixels:protectedResult(image,candidate,null)};
 }

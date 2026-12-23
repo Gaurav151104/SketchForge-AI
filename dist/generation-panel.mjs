@@ -58,11 +58,12 @@ export function generatePanel(doc, commit, hint) {
     const {signal} = controller;
     controls();
     notify('Preparing preview…');
+    let finished;
     try {
       let pixels;
       if (server()) {
         ({pixels,label} = await generateLocal({ image: base, mask, feather: doc.feather,
-          prompt, signal, notify, started: id => { job = id; } }));
+          prompt, signal, notify, clientRef: doc.id, terminal: value => { finished = value; }, started: id => { job = id; } }));
       } else {
         await new Promise(resolve => requestAnimationFrame(resolve));
         signal.throwIfAborted();
@@ -79,9 +80,13 @@ export function generatePanel(doc, commit, hint) {
     } catch (error) {
       let message = signal.aborted ? 'Stopped. Canvas unchanged.' :
         error.message === 'Failed to fetch' ? 'Local server unavailable. Start the backend or use Demo.' : error.message;
-      if (job) {
+      if (job && !finished) {
         try { await decision(job,'cancel'); }
         catch { message += ' Could not confirm cancellation of job ' + job + '.'; }
+      }
+      if (finished === 'succeeded') {
+        try { await decision(job,'discard'); }
+        catch { message += ' Could not discard job ' + job + '.'; }
       }
       job = null;
       notify(message);
