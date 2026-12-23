@@ -89,6 +89,7 @@ describe('ComfyUI provider against a fake server', () => {
 
     const wf = fake.prompts.at(-1)!.workflow;
     assert.equal(wf['7']!.inputs.denoise, 0.45);
+    assert.equal(wf['4']!.inputs.text, '(a satin desk lamp:1.3)', 'the edit request is weighted against the context');
     assert.equal(wf['1']!.inputs.ckpt_name, 'sd-v1-5-inpainting.ckpt');
     assert.equal(wf['3']!.inputs.channel, 'red');
     const img = await sharp(fake.uploads.get(wf['2']!.inputs.image)!).metadata();

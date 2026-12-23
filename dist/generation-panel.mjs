@@ -45,6 +45,9 @@ export function generatePanel(doc, commit, hint) {
   $('mode').onchange = reset;
   $('prompt').value = mask ? 'Change the selected material to dark blue suede. Preserve seams and outlines.'
     : 'Studio product photograph on white. Preserve the sketch proportions and orientation.';
+  // Matches the server defaults: an edit runs the inpainting model at full denoise, a generation
+  // uses 0.75 as the ControlNet weight. An empty field sends no value, so the server default applies.
+  $('strength').placeholder = mask ? '1.0' : '0.75';
   $('close').onclick = () => modal.close();
   modal.oncancel = e => { if ($('close').disabled) e.preventDefault(); };
   $('before').onclick = () => {

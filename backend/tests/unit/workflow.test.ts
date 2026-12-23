@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { renderSize } from '../../src/providers/comfyui/comfyProvider.ts';
+import { emphasize, renderSize } from '../../src/providers/comfyui/comfyProvider.ts';
 import { bindWorkflow, loadWorkflow } from '../../src/providers/comfyui/workflow.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -45,6 +45,15 @@ test('unknown bindings and broken binding files are rejected', () => {
   assert.throws(() => loadWorkflow('bad', dir), /missing node 2/);
   writeFileSync(path.join(dir, 'bad.bindings.json'), JSON.stringify({ output: '1', inputs: { seed: ['1', 'seed'] } }));
   assert.throws(() => loadWorkflow('bad', dir), /no input "seed"/);
+});
+
+test('edit prompts are weighted without letting user brackets break the group', () => {
+  assert.equal(emphasize('orange sole'), '(orange sole:1.3)');
+  assert.equal(emphasize('(glossy:1.2) orange sole', 1.3), '((glossy:1.2) orange sole:1.3)', 'balanced weights are kept');
+  assert.equal(emphasize('sole) blue', 1.3), '(sole\\) blue:1.3)', 'a stray closing bracket is escaped');
+  assert.equal(emphasize('red (sole', 1.3), '(red \\(sole:1.3)');
+  assert.equal(emphasize('a \\(literal\\) b'), '(a \\(literal\\) b:1.3)', 'escaped brackets are left alone');
+  assert.equal(emphasize(') (', 1.3), '(\\) \\(:1.3)');
 });
 
 test('render size keeps the aspect ratio on multiples of 8', () => {
