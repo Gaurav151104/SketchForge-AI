@@ -134,3 +134,198 @@ test('queue time does not consume the server execution timeout', async t => {
   stream.emit('succeeded');
   assert.equal((await job).status, 'succeeded');
 });
+
+// Recovery from local server outages.
+import {recover, transient, settleLater, flushPending, pendingDecisions, RECOVERY_MS} from '../dist/generation.mjs';
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function advance(t, ms, step = 250) {
+  for (let elapsed = 0; elapsed < ms; elapsed += step) { await tick(); t.mock.timers.tick(step); }
+  await tick();
+}
+const offline = () => { throw new TypeError('Failed to fetch'); };
+class DroppedStream extends EventTarget {
+  static last;
+  constructor() { super(); DroppedStream.last = this; this.readyState = 0; }
+  close() { this.closed = true; }
+}
+const status = {provider:{name:'mock',ok:true,capabilities:{local:true,generate:true,edit:true}}};
+function fakeCanvas(t) {
+  globalThis.document = {createElement: () => ({getContext: () => ({putImageData() {},
+    canvas: {toBlob: done => done(new Blob([Uint8Array.of(1)], {type:'image/png'}))}})})};
+  t.after(() => { delete globalThis.document; });
+}
+
+test('only network failures, timeouts and temporary server errors are retried', () => {
+  for (const status of [408, 429, 500, 502, 503, 504]) assert.equal(transient(Object.assign(Error(), {status})), true, status);
+  for (const status of [400, 404, 409, 410, 413, 422, 501, 507]) assert.equal(transient(Object.assign(Error(), {status})), false, status);
+  assert.equal(transient(new TypeError('Failed to fetch')), true);
+  assert.equal(transient(new DOMException('slow', 'TimeoutError')), true);
+  assert.equal(transient(new DOMException('stop', 'AbortError')), false);
+  assert.equal(RECOVERY_MS, 120000);
+});
+
+test('a 25 s outage mid-job shows reconnecting and then finishes the same job', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  let phase = 'down';
+  const calls = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, 'http://127.0.0.1:8787/api/jobs/j25');
+    if (phase === 'down') offline();
+    if (phase === 'restarting') return Response.json({error:{message:'Starting'}}, {status:503});
+    return Response.json({status:'succeeded', resultUrl:'/api/assets/r1'});
+  });
+  const log = [];
+  const job = watchJob('j25', new AbortController().signal, line => log.push(line), DroppedStream);
+  DroppedStream.last.onerror();
+  assert.equal(DroppedStream.last.closed, true);
+  await advance(t, 12000);
+  phase = 'restarting';
+  await advance(t, 13000);
+  phase = 'up';
+  await advance(t, 3000);
+  assert.equal((await job).resultUrl, '/api/assets/r1');
+  assert.equal(log[0], 'Reconnecting to local server… 0 s');
+  assert.ok(log.includes('Reconnecting to local server… 24 s'), log.join(' | '));
+  const count = calls.mock.callCount();
+  await advance(t, 5000);
+  assert.equal(calls.mock.callCount(), count, 'stops polling once finished');
+});
+
+test('after 120 s without the server the watch fails clearly and stops requesting', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  const calls = t.mock.method(globalThis, 'fetch', async () => offline());
+  const job = watchJob('j125', new AbortController().signal, () => {}, DroppedStream);
+  const outcome = job.then(() => null, error => error);
+  DroppedStream.last.onerror();
+  await advance(t, 119000);
+  assert.equal(await Promise.race([outcome, tick().then(() => 'pending')]), 'pending');
+  await advance(t, 2000);
+  const error = await outcome;
+  assert.equal(error.code, 'SERVER_UNREACHABLE');
+  assert.match(error.message, /stopped responding for 120 seconds/);
+  const count = calls.mock.callCount();
+  await advance(t, 10000);
+  assert.equal(calls.mock.callCount(), count);
+});
+
+test('cancel during recovery stops at once', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  const calls = t.mock.method(globalThis, 'fetch', async () => offline());
+  const ac = new AbortController();
+  const outcome = watchJob('jc', ac.signal, () => {}, DroppedStream).then(() => null, error => error);
+  DroppedStream.last.onerror();
+  await advance(t, 5000);
+  ac.abort();
+  assert.equal((await outcome).name, 'AbortError');
+  const count = calls.mock.callCount();
+  await advance(t, 5000);
+  assert.equal(calls.mock.callCount(), count);
+});
+
+test('a missing job is not retried', async t => {
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({error:{code:'NOT_FOUND', message:'Job not found.'}}, {status:404}));
+  await assert.rejects(recover(() => request('/jobs/x')), {status:404});
+  assert.equal(calls.mock.callCount(), 1);
+});
+
+test('job creation is resent with one requestId, so the outage creates one job', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  const bodies = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/status') return Response.json(status);
+    if (path === '/api/assets') return Response.json({id:'in1'}, {status:201});
+    if (path === '/api/jobs') {
+      bodies.push(JSON.parse(opts.body));
+      if (bodies.length < 3) offline();
+      return Response.json({id:'job1'}, {status: bodies.length === 3 ? 200 : 202});
+    }
+    return Response.json({status:'canceled'});
+  });
+  const log = [];
+  let started;
+  const outcome = generateLocal({image, prompt:'lamp', params:{}, clientRef:'doc', notify: line => log.push(line),
+    started: id => { started = id; }, signal: new AbortController().signal}).then(() => null, error => error);
+  await advance(t, 5000);
+  assert.match((await outcome).message, /canceled/);
+  assert.equal(started, 'job1');
+  assert.equal(bodies.length, 3);
+  assert.equal(new Set(bodies.map(body => body.requestId)).size, 1);
+  assert.match(bodies[0].requestId, /^[0-9a-f-]{36}$/);
+  assert.ok(log.includes('Mock · no AI · Reconnecting to local server… 0 s'), log.join(' | '));
+});
+
+test('cancel while creation is reconnecting cancels the job once the server answers', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  fakeCanvas(t);
+  let up = false;
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/status') return Response.json(status);
+    if (path === '/api/assets') return Response.json({id:'in2'}, {status:201});
+    if (!up) offline();
+    posts.push(path);
+    if (path === '/api/jobs') return Response.json({id:'job2'}, {status:202});
+    return Response.json({status:'canceled'});
+  });
+  const ac = new AbortController();
+  const log = [];
+  let started;
+  const outcome = generateLocal({image, prompt:'lamp', params:{}, notify: line => log.push(line),
+    started: id => { started = id; }, signal: ac.signal}).then(() => null, error => error);
+  await advance(t, 3000);
+  ac.abort();
+  assert.equal((await outcome).name, 'AbortError');
+  const shown = log.length;
+  up = true;
+  await advance(t, 3000);
+  assert.equal(started, undefined);
+  assert.deepEqual(pendingDecisions(), [['job2', 'cancel']]);
+  assert.equal(log.length, shown, 'no status after Cancel');
+  await advance(t, 6000);
+  assert.deepEqual(posts, ['/api/jobs', '/api/jobs/job2/cancel']);
+  assert.deepEqual(pendingDecisions(), []);
+});
+
+test('queued decisions are kept through outages and dropped once settled or moot', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  let up = false;
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith('/api/jobs/gone')) return Response.json({error:{code:'NOT_FOUND'}}, {status:404});
+    if (!up) offline();
+    posts.push([opts.method, path]);
+    return Response.json({status:'canceled'});
+  });
+  settleLater('k1', 'cancel');
+  settleLater('gone', 'discard');
+  assert.throws(() => settleLater('k1', 'accept'), /Invalid/);
+  assert.throws(() => settleLater('../x', 'cancel'), /Invalid/);
+  await flushPending();
+  assert.deepEqual(pendingDecisions(), [['k1', 'cancel']]);
+  up = true;
+  await advance(t, 5500);
+  assert.deepEqual(posts, [['POST', '/api/jobs/k1/cancel']]);
+  assert.deepEqual(pendingDecisions(), []);
+});
+
+test('decisions saved before a reload are sent when the studio opens again', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  const key = 'sketchforge.pendingJobDecisions';
+  const store = new Map([[key, JSON.stringify([['old1','discard'], ['../bad','cancel'], ['old2','accept']])]]);
+  globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)};
+  t.after(() => { delete globalThis.localStorage; });
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    posts.push([opts.method, new URL(url).pathname]);
+    return new Response(null, {status:204});
+  });
+  const reloaded = await import('../dist/generation.mjs?reload');
+  assert.deepEqual(reloaded.pendingDecisions(), [['old1', 'discard']]);
+  await advance(t, 1500);
+  assert.deepEqual(posts, [['POST', '/api/jobs/old1/discard']]);
+  assert.deepEqual(JSON.parse(store.get(key)), []);
+});

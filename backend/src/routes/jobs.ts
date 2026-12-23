@@ -25,6 +25,10 @@ const createJob = z
     negativePrompt: z.string().trim().max(1000).optional(),
     params: params.optional(),
     clientRef: z.string().min(1).max(200).optional(),
+    requestId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,100}$/, 'Use 8-100 letters, digits, "-" or "_".')
+      .optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -86,7 +90,15 @@ export function jobRoutes(ctx: AppContext): Router {
 
   router.post('/jobs', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
     const input = createJob.parse(req.body ?? {});
+    // A resent request returns its job (200) before any check that could refuse new work.
+    const replay = () => {
+      const existing = ctx.queue.findRequest(input);
+      if (existing) res.status(200).location(`/api/jobs/${existing.id}`).json(view(existing));
+      return existing;
+    };
+    if (replay()) return;
     await ctx.disk.check();
+    if (replay()) return; // an identical request may have finished during the await
     const job = ctx.queue.enqueue(input);
     res.status(202).location(`/api/jobs/${job.id}`).json(view(job));
   });

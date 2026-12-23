@@ -26,6 +26,7 @@ export interface CreateJobInput {
   negativePrompt?: string | undefined;
   params?: Partial<JobParams> | undefined;
   clientRef?: string | undefined;
+  requestId?: string | undefined;
 }
 
 export const randomSeed = () => randomInt(0, 2 ** 32);
@@ -99,6 +100,24 @@ export class JobQueue {
     }
   }
 
+  /**
+   * The job an earlier request with the same requestId created, so a client can resend
+   * POST /jobs after losing the response. Reusing a requestId for different work is a conflict.
+   */
+  findRequest(input: CreateJobInput): Job | undefined {
+    if (!input.requestId) return undefined;
+    const job = this.jobs.findByRequestId(input.requestId);
+    if (!job) return undefined;
+    const same =
+      job.type === input.type &&
+      job.inputAssetId === input.inputAssetId &&
+      job.maskAssetId === (input.maskAssetId ?? null) &&
+      job.prompt === input.prompt &&
+      job.clientRef === (input.clientRef ?? null);
+    if (!same) throw conflict('REQUEST_ID_REUSED', 'This requestId was already used for a different job.');
+    return job;
+  }
+
   enqueue(input: CreateJobInput, retryOf: string | null = null): Job {
     const source = this.assets.get(input.inputAssetId);
     if (!source || (source.kind !== 'sketch' && source.kind !== 'result'))
@@ -131,6 +150,7 @@ export class JobQueue {
       clientRef: input.clientRef ?? null,
       maxAttempts: this.config.JOB_MAX_ATTEMPTS,
       retryOf,
+      requestId: input.requestId ?? null,
     });
     this.broker.publish(job.id, 'queued', { position: this.jobs.position(job.id) });
     this.kick();

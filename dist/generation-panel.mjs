@@ -1,4 +1,4 @@
-import { generateLocal, decision, demoPixels, protectedResult } from './generation.mjs';
+import { generateLocal, decision, demoPixels, protectedResult, settleLater, transient } from './generation.mjs';
 import { feather } from './selection.mjs';
 import { checkpoint } from './versions.mjs';
 
@@ -100,14 +100,18 @@ export function generatePanel(doc, commit, hint) {
     } catch (error) {
       let message = signal.aborted ? 'Stopped. Canvas unchanged.' :
         error.message === 'Failed to fetch' ? 'Local server unavailable. Start the backend or use Demo.' : error.message;
-      if (job && !finished) {
-        try { await decision(job,'cancel'); }
-        catch { message += ' Could not confirm cancellation of job ' + job + '.'; }
-      }
-      if (finished === 'succeeded') {
-        try { await decision(job,'discard'); }
-        catch { message += ' Could not discard job ' + job + '.'; }
-      }
+      // A server that is down gets the decision when it is back, so no job runs on unseen.
+      const settle = async (action, failure) => {
+        try { await decision(job, action); }
+        catch (err) {
+          if (!transient(err)) return void (message += ' ' + failure + ' job ' + job + '.');
+          settleLater(job, action);
+          message += action === 'cancel' ? ' The job will be cancelled when the local server is back.'
+            : ' The result will be discarded when the local server is back.';
+        }
+      };
+      if (job && !finished) await settle('cancel', 'Could not confirm cancellation of');
+      if (finished === 'succeeded') await settle('discard', 'Could not discard');
       job = null;
       notify(message, signal.aborted ? '' : 'error');
     } finally { controller = null; controls(); }
