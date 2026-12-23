@@ -147,7 +147,9 @@ export class JobQueue {
       params: {
         seed: input.params?.seed ?? randomSeed(),
         steps: input.params?.steps ?? 20,
-        strength: input.params?.strength ?? 0.75,
+        // Edits run on an inpainting model, which is trained for full denoise: below 1 the selection keeps
+        // its old colours, so "make the sole orange" does little. The mask still holds the shape.
+        strength: input.params?.strength ?? (input.type === 'edit' ? 1 : 0.75),
       },
       inputAssetId: input.inputAssetId,
       maskAssetId: input.maskAssetId ?? null,

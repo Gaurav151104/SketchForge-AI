@@ -43,6 +43,7 @@ describe('masked edit jobs', () => {
     test(`edits only the selected pixels (${label})`, async () => {
       const mask = await json(await upload(srv, 'mask', await maskPng(rect)));
       const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'cobalt heel' });
+      assert.equal(job.params.strength, 1, 'edits default to full denoise');
       const { events } = await readSse(srv.url + job.eventsUrl);
       assert.equal(events.at(-1)!.event, 'succeeded', JSON.stringify(events.at(-1)));
       const done = await json(await srv.fetch(`/api/jobs/${job.id}`));

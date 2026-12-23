@@ -34,6 +34,24 @@ export interface ComfyOptions {
 const DEFAULT_NEGATIVE = 'blurry, low quality, distorted, deformed, watermark, text, signature';
 const LOW_VRAM_MB = 6144;
 
+/**
+ * The SD 1.5 inpainting model leans on the pixels around the selection: asked for an orange sole on a
+ * white-and-navy shoe, it repaints the sole white again. Weighting the request a little (1.3; 1.5
+ * starts to smear) makes it follow the prompt while the context still sets lighting and shape.
+ */
+export const EDIT_PROMPT_WEIGHT = 1.3;
+
+/** Wraps a prompt in ComfyUI weight syntax. Unbalanced brackets are escaped so they cannot end the group early. */
+export function emphasize(prompt: string, weight = EDIT_PROMPT_WEIGHT): string {
+  let depth = 0;
+  for (const ch of prompt.replace(/\\[()]/g, '')) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) break;
+  }
+  const text = depth === 0 ? prompt : prompt.replace(/(?<!\\)([()])/g, '\\$1');
+  return `(${text}:${weight})`;
+}
+
 /** Scales so the long side equals maxSide, with both sides multiples of 8 as SD latents require. */
 export function renderSize(width: number, height: number, maxSide: number): { width: number; height: number } {
   const s = maxSide / Math.max(width, height);
@@ -229,7 +247,12 @@ export class ComfyUIProvider implements ImageProvider {
     const image = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
     const mask = await sharp(req.mask).resize(size.width, size.height, { fit: 'fill', kernel: 'nearest' }).png().toBuffer();
     return {
-      image: await this.execute(this.inpaintWf, { ...this.common(req), checkpoint: this.opts.inpaintCheckpoint }, { image, mask }, ctx),
+      image: await this.execute(
+        this.inpaintWf,
+        { ...this.common(req), prompt: emphasize(req.prompt), checkpoint: this.opts.inpaintCheckpoint },
+        { image, mask },
+        ctx,
+      ),
     };
   }
 

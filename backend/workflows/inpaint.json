@@ -48,7 +48,7 @@
       "cfg": 7,
       "sampler_name": "dpmpp_2m",
       "scheduler": "karras",
-      "denoise": 0.75
+      "denoise": 1
     }
   },
   "8": {
