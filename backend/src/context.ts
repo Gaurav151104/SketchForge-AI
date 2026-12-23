@@ -12,6 +12,7 @@ import { EventBroker } from './queue/eventBroker.ts';
 import { JobQueue } from './queue/jobQueue.ts';
 import { JobRunner } from './queue/runner.ts';
 import { AssetService } from './services/assets.ts';
+import { Cleanup } from './services/cleanup.ts';
 import { Storage } from './services/storage.ts';
 
 export const VERSION: string = JSON.parse(readFileSync(path.join(BACKEND_ROOT, 'package.json'), 'utf8')).version;
@@ -26,6 +27,7 @@ export interface AppContext {
   broker: EventBroker;
   provider: ImageProvider;
   queue: JobQueue;
+  cleanup: Cleanup;
   close(): Promise<void>;
 }
 
@@ -48,8 +50,12 @@ export async function createContext(config: Config, opts: ContextOptions = {}): 
   const provider = opts.provider ?? createProvider(config, logger);
   const runner = new JobRunner(assets, provider);
   const queue = new JobQueue({ jobs, assets: assetRepo, broker, runner, provider, config, logger });
+  const cleanup = new Cleanup(jobs, assets, config, logger);
   queue.recover();
-  if (opts.autoStart !== false) queue.start();
+  if (opts.autoStart !== false) {
+    queue.start();
+    cleanup.start();
+  }
 
   let closed = false;
   return {
@@ -62,9 +68,11 @@ export async function createContext(config: Config, opts: ContextOptions = {}): 
     broker,
     provider,
     queue,
+    cleanup,
     async close() {
       if (closed) return;
       closed = true;
+      await cleanup.stop();
       await queue.stop();
       broker.closeAll();
       db.close();

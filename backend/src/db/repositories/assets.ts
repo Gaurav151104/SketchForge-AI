@@ -66,16 +66,16 @@ export class AssetRepository {
     return row && toAsset(row);
   }
 
-  /** Assets no job refers to, created before the cutoff. */
-  listUnreferenced(createdBefore: number): Asset[] {
+  /** Assets no job refers to: uploads created before uploadCutoff, results before resultCutoff. */
+  listUnreferenced(uploadCutoff: number, resultCutoff: number): Asset[] {
     const rows = this.db
       .prepare(
         `SELECT a.* FROM assets a
-         WHERE a.created_at < ?
+         WHERE a.created_at < CASE a.kind WHEN 'result' THEN ? ELSE ? END
            AND NOT EXISTS (SELECT 1 FROM jobs j
              WHERE j.input_asset_id = a.id OR j.mask_asset_id = a.id OR j.result_asset_id = a.id)`,
       )
-      .all(createdBefore) as unknown as Row[];
+      .all(resultCutoff, uploadCutoff) as unknown as Row[];
     return rows.map(toAsset);
   }
 
