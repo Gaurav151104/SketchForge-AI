@@ -12,6 +12,7 @@ export function generatePanel(doc, commit, hint) {
   }
   const show = frame => $('image').getContext('2d').putImageData(frame, 0, 0);
   const server = () => $('mode').value === 'server';
+  const cloud = () => $('mode').value === 'cloud';
   const controls = () => {
     const pending = Boolean(controller);
     $('image').setAttribute('aria-busy', String(pending || locked));
@@ -24,19 +25,24 @@ export function generatePanel(doc, commit, hint) {
     $('accept').disabled = $('discard').disabled = locked;
     $('before').textContent = 'Show original';
     $('before').setAttribute('aria-pressed','false');
-    $('source').textContent = label || (server() ? 'Local API' : 'Demo · no AI');
+    $('source').textContent = label || (cloud() ? 'Cloudflare AI' : server() ? 'Local API' : 'Demo · no AI');
   };
   const reset = () => {
     job = result = label = null;
     show(base);
-    $('prompt-wrap').hidden = !server();
-    $('color-wrap').hidden = server();
-    $('start').textContent = server() ? 'Submit to local server' : 'Preview demo';
-    notify(server() ? 'Sends this canvas, prompt and any mask to 127.0.0.1:8787. The server may use a mock provider.'
+    $('prompt-wrap').hidden = !server() && !cloud();
+    $('prompt-wrap').querySelector('details').hidden = cloud();
+    $('color-wrap').hidden = server() || cloud();
+    $('start').textContent = cloud() ? 'Send to Cloudflare' : server() ? 'Submit to local server' : 'Preview demo';
+    notify(cloud() ? 'Uploads the full canvas and prompt to Cloudflare. Name the part in your prompt. Your selection limits what is applied locally. Stopping may still use quota.' : server() ? 'Sends this canvas, prompt and any mask to 127.0.0.1:8787. The server may use a mock provider.'
       : mask ? 'Try a local tint on your selection.' : 'Try local shading on a closed sketch. For a photo, select a part first.');
     controls();
   };
   $('mode').value = 'demo';
+  if (location.protocol === 'https:' && /^sketchforge-studio-preview\.[a-z0-9-]+\.workers\.dev$/.test(location.hostname) &&
+      !$('mode').querySelector('[value=cloud]')) {
+    $('mode').add(new Option('Cloudflare AI · private preview','cloud'));
+  }
   const local = ['http://127.0.0.1:4173','http://localhost:4173'].includes(location.origin);
   const option = $('mode').querySelector('[value=server]');
   option.disabled = !local;
@@ -94,7 +100,7 @@ export function generatePanel(doc, commit, hint) {
       }
     }
     const prompt = $('prompt').value.trim();
-    if (server() && !prompt) {
+    if ((server() || cloud()) && !prompt) {
       $('prompt').focus();
       return notify('Enter a prompt first.', 'error');
     }
@@ -105,7 +111,12 @@ export function generatePanel(doc, commit, hint) {
     let finished;
     try {
       let pixels;
-      if (server()) {
+      if (cloud()) {
+        const {renderCloud} = await import('./cloud.mjs');
+        signal.throwIfAborted();
+        pixels = await renderCloud(base,mask,doc.feather,prompt,signal);
+        label = 'Cloudflare AI';
+      } else if (server()) {
         ({pixels,label} = await generateLocal({ image: base, mask, feather: doc.feather,
           prompt, params, signal, notify, clientRef: doc.id, terminal: value => { finished = value; }, started: id => { job = id; } }));
       } else {
@@ -123,7 +134,7 @@ export function generatePanel(doc, commit, hint) {
       notify('Review the preview. Your canvas is unchanged until you accept.', 'success');
     } catch (error) {
       let message = signal.aborted ? 'Stopped. Canvas unchanged.' :
-        error.message === 'Failed to fetch' ? 'Local server unavailable. Start the backend or use Demo.' : error.message;
+        error.message === 'Failed to fetch' ? cloud() ? 'Cloudflare connection failed.' : 'Local server unavailable. Start the backend or use Demo.' : error.message;
       // A server that is down gets the decision when it is back, so no job runs on unseen.
       const settle = async (action, failure) => {
         try { await decision(job, action); }

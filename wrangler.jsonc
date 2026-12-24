@@ -1,0 +1,8 @@
+{
+  "name": "sketchforge-studio-preview",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI" },
+  "observability": { "enabled": false }
+}
