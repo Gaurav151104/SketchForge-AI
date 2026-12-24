@@ -2,7 +2,8 @@
   "name": "sketchforge-studio-preview",
   "main": "worker.mjs",
   "compatibility_date": "2026-06-01",
-  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
+  // The Worker runs first everywhere so static files get the demo's security headers.
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true },
   "ai": { "binding": "AI" },
   "observability": { "enabled": false }
 }

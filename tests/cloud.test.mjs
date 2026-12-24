@@ -24,6 +24,20 @@ test('blocks unauthorised or invalid uploads before inference',async()=>{
   assert.equal((await worker.fetch(request(key,origin,1024),env)).status,400);
   assert.equal(calls,0);
 });
+test('rejects keys that only share a prefix or differ in length',async()=>{
+  const env={PREVIEW_KEY:key,AI:{run(){throw Error('no inference');}}};
+  for (const token of [key.slice(0,-1), key+'x', key.slice(0,-1)+'y', ''])
+    assert.equal((await worker.fetch(request(token),env)).status,403);
+});
+test('static files and API replies carry the demo security headers',async()=>{
+  const env={PREVIEW_KEY:key,ASSETS:{fetch:()=>new Response('<!doctype html>',{headers:{'Content-Type':'text/html'}})}};
+  for (const response of [await worker.fetch(new Request(origin+'/studio.html'),env), await worker.fetch(request('bad'),env)]) {
+    assert.match(response.headers.get('Content-Security-Policy'),/default-src 'none'/);
+    assert.equal(response.headers.get('X-Frame-Options'),'DENY');
+    assert.equal(response.headers.get('X-Content-Type-Options'),'nosniff');
+  }
+  assert.equal((await worker.fetch(new Request(origin+'/api/other'),env)).status,404);
+});
 test('one image request with canvas and prompt',async()=>{
   const response=await worker.fetch(request(),{PREVIEW_KEY:key,AI:{async run(model,{multipart}) {
     assert.match(model,/klein-4b$/);
