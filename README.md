@@ -1,36 +1,106 @@
 # SketchForge AI
 
-Draw a product, select a component and try a different finish. SketchForge keeps the rest of the image intact so you can compare versions without redrawing the design.
+**Turn a product sketch into a render, then change one part without repainting the rest.**
+
+[Open Studio](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html) · [Try the sneaker](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html?study=0) · [Architecture](#architecture) · [Local setup](#try-it-locally) · [Deployment](CLOUDFLARE.md)
 
 | Sketch | Gallery example |
 | --- | --- |
 | ![Sneaker line drawing](dist/assets/sketch.webp) | ![Aero Runner gallery illustration](dist/assets/shoe.webp) |
 
-These are bundled gallery assets. The local GPU test is documented separately below.
+*The gallery pairs a drawing with a prepared design study. Open the sneaker to edit it immediately.*
 
-## Try a design
+## Your first edit
 
-Open [SketchForge Studio](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html) and choose **Try a lamp outline** or **Import**. Choose **Generate → Offline demo → Preview demo** to test the editor without uploading your drawing. Accept the preview or discard it.
+Try changing the sneaker’s orange heel to blue. This works in a browser without a key, a GPU or an AI request.
 
-For an edit, press **B**, brush over one part and choose **Generate**. In cloud mode, name the part and the change, such as “Make the sole orange and preserve the tread.” Cloud generation sends the full canvas and prompt to Cloudflare. The selection stays in your browser and limits which pixels are applied. Check the edges before accepting. Choose **Export PNG** to download the result.
+1. [Open Aero Runner](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html?study=0). Press **W** and click the orange heel.
+2. Check the blue overlay. Press **B** to brush in missing areas. Hold **Alt** and brush to remove any spill. Zoom in with the mouse wheel.
+3. Choose **Finish → Tint → Cobalt**, then **Apply finish**.
+4. Drag **Compare** to check the heel against the original. Press **V** to save a version.
+5. Choose **Export PNG** for a finished image. Choose **Projects → Back up** for an editable project you can move to another browser.
 
-Cloud AI currently requires the owner's preview key. [Deployment and limits](CLOUDFLARE.md) · [Privacy Policy](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/privacy.html) · [Terms and Conditions](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/terms.html)
+## From your own sketch to a product
+
+1. **Draw or upload.** Open [a new canvas](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html?new=1). Draw with **P**, choose **Import** for a PNG, JPEG or WebP, or start with **Try a lamp outline**.
+2. **Prepare the lines.** Use **Clean sketch** to inspect gaps. Compare before applying so fine details survive. [Sketch Inspector](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/sketch-inspector.html) also helps with framing.
+3. **Render the whole design.** Clear any selection. Open **Generate** and choose a mode below. For the browser demo choose **Preview demo**. For AI, describe the product, viewpoint and material.
+4. **Review first.** Compare the preview with the original. Choose **Accept result** to commit it or **Discard** to keep the existing canvas.
+5. **Change one component.** Brush the part on the accepted render. Open **Generate** again. Name the part in the prompt and check the seam before accepting.
+
+| Task | Example prompt |
+| --- | --- |
+| Generate | Side view of a white mesh running shoe on a plain studio background. Preserve the drawn profile, panel lines and sole thickness. |
+| Edit | Turn the rubber sole bright orange. Keep its tread, shadow and position. Leave the upper and laces unchanged. |
 
 ## Choose a mode
 
-| Mode | What you can do | What you need |
+| Mode | What happens | Access |
 | --- | --- | --- |
-| Browser studio | Draw, clean sketches, preview materials, compare versions and export PNGs | Modern browser |
-| Mock backend | Test the job queue, progress, cancellation and recovery | Node.js 24 |
-| Local AI | Generate an image from line art or repaint a selection with a prompt | Node.js 24, ComfyUI and local model weights |
+| Offline demo | Browser shading for a closed sketch or tint for a selection | Anyone using Studio |
+| Cloudflare AI | FLUX.2 Klein 4B processes a canvas and prompt | Hosted preview, currently owner-key access |
+| Local backend with mock provider | Exercises uploads, progress, retry and cancellation | Node.js 24 |
+| Local backend with ComfyUI | Uses Stable Diffusion 1.5 and ControlNet or inpainting | Local setup and model weights |
 
-[Start the studio](#try-it-locally) · [GPU setup](backend/docs/REAL_AI_SETUP.md) · [API reference](backend/docs/API.md) · [Local AI results](#local-ai-results)
+**Cloud privacy.** Selecting **Send to Cloudflare** uploads the full canvas and prompt, even for a small edit. The mask stays in the browser. Use material you have permission to share. [Privacy Policy](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/privacy.html) · [Terms and Conditions](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/terms.html)
+
+## Architecture
+
+```mermaid
+flowchart TD
+  A["Draw, import or open a study"] --> B["Studio · JavaScript and Canvas"]
+  B --> C["Clean lines and select a component"]
+  C --> D{"Rendering mode"}
+  D -->|Browser| E["Web Worker · material shading"]
+  D -->|Cloud| F["Cloudflare Worker · access checks"]
+  F --> G["Durable Object · usage limits"]
+  G --> H["Workers AI · FLUX.2 Klein 4B"]
+  D -->|Local| I["Express and TypeScript · SQLite job queue"]
+  I --> J["ComfyUI or mock provider"]
+  E --> K["Studio preview · apply selection and feather"]
+  H --> K
+  J --> K
+  K -->|Discard| B
+  K -->|Accept| L["Canvas and version history"]
+  L --> M["IndexedDB · browser projects"]
+  L --> N["PNG or editable backup"]
+```
+
+### What we built
+
+- **Sketch preparation.** A browser worker identifies contours, faint guides and possible gaps. You review changes before applying them.
+- **Material previews.** A bundled model estimates surface direction for lighting and texture. The browser can preview materials without a cloud request.
+- **Selective editing.** The compositor starts with the existing pixels and applies the candidate inside the mask. Feathering softens the inner edge. The model can still move details inside the selection, so inspect the boundary.
+- **Local inference.** Express queues jobs in SQLite. Studio receives progress through server-sent events, falls back to polling and can recover after a brief outage. The local backend limits the edit to a crop and checks protected pixels.
+- **Hosted inference.** The Worker checks the request before calling Workers AI. Owner access uses a secret key. Visitor mode requires a verified Turnstile token when enabled. The shared default is 60 reservations per UTC day, including owner use. Visitor limits are two per minute, eight per day and one running at a time. Other activity on the same account can exhaust the provider quota earlier.
+
+### Where to look in the code
+
+| Area | Source |
+| --- | --- |
+| Canvas, selections and project history | [Studio](dist/studio.mjs) · [Selection](dist/selection.mjs) · [Versions](dist/versions.mjs) |
+| Sketch analysis and shading | [Inspector engine](dist/intelligence/engine.mjs) · [Materials](dist/engine.mjs) |
+| Cloud requests and protection | [Browser client](dist/cloud.mjs) · [Worker](worker.mjs) · [Cloud tests](tests/cloud.test.mjs) |
+| Local API and models | [Backend](backend/README.md) · [API](backend/docs/API.md) · [GPU setup](backend/docs/REAL_AI_SETUP.md) |
+| Saving and portability | [Drafts](dist/drafts.mjs) · [Backups](dist/backup.mjs) |
+
+### Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| Preview asks for a key | Choose Offline demo for browser tools. Keep the owner key private. |
+| Only part of the sole changed | Re-select the entire sole on the current render. Reusing an older selection can leave gaps. |
+| A halo appears near the heel | Discard, zoom in, subtract background pixels and try light feathering. |
+| Daily limit reached | Use browser tools or local AI. The shared counter resets at midnight UTC, 5:30 AM in India. |
+| Project missing on another device | Use **Projects → Restore file** with your saved `.sketchforge` backup. |
 
 ## Try it locally
 
-Use Node.js 20 or newer in the project directory. The browser app needs no package installation or API keys.
+Use Node.js 24 in the project directory. The browser app needs no package installation or API keys.
 
 ```sh
+git clone https://github.com/Gaurav151104/SketchForge-AI.git
+cd SketchForge-AI
 npm start
 ```
 
@@ -116,7 +186,7 @@ flowchart TD
 
 ## Publishing the browser demo
 
-Serve only the contents of `dist/` from a static host. The files are ready to serve without compilation or API keys. Keep the backend, model weights and job storage off the public host. The local API requires a loopback Studio origin. Visitors to the public site can try browser tools and the offline demo. AI inference requires their own local setup.
+Serve only the contents of `dist/` from a static host. The files are ready to serve without compilation or API keys. Keep the backend, model weights and job storage off the public host. The local API requires a loopback Studio origin. Visitors to the public site can try browser tools and the offline demo. For hosted inference, use the [Cloudflare Worker setup](CLOUDFLARE.md).
 
 For Vercel, import the repository root with Node.js 24 and keep the project settings in [vercel.json](vercel.json). The build runs the public file checks and editor tests before publishing only `dist/`. The response headers restrict network requests to the site and local blob URLs. Standalone static hosts need equivalent headers configured separately.
 

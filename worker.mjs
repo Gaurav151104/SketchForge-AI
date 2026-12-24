@@ -1,3 +1,4 @@
+import { ownerCheck } from './owner-check.mjs';
 const model = '@cf/black-forest-labs/flux-2-klein-4b';
 const reply = (message, status, headers = {}) =>
   new Response(message, { status, headers: {'Cache-Control':'no-store', ...headers} });
@@ -68,6 +69,8 @@ async function clientOf(request, env, day) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const check = ownerCheck(url, env);
+    if (check) return secure(check);
     if (!url.pathname.startsWith('/api/'))
       return secure(env.ASSETS ? await env.ASSETS.fetch(request) : reply('Missing route',404));
     if (url.pathname === '/api/limits') {

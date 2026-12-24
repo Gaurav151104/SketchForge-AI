@@ -254,3 +254,17 @@ test('the owner skips Turnstile but can test it with a public dry run',async()=>
   assert.equal((await worker.fetch(test('good'),e)).status,204);
   assert.equal(verified.length,2);
 });
+test('the temporary owner check page exists only while OWNER_CHECK is on',async()=>{
+  const assets={fetch:()=>new Response('missing',{status:404})};
+  for (const p of ['/owner/turnstile-check','/owner/turnstile-check.mjs'])
+    assert.equal((await worker.fetch(new Request(origin+p),{ASSETS:assets})).status,404);
+  const page=await worker.fetch(new Request(origin+'/owner/turnstile-check'),{ASSETS:assets,OWNER_CHECK:'on'});
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.doesNotMatch(html,/<script(?![^>]*\bsrc=)[^>]*>/,'no inline script under the CSP');
+  assert.match(page.headers.get('Content-Security-Policy'),/challenges\.cloudflare\.com/);
+  const js=await worker.fetch(new Request(origin+'/owner/turnstile-check.mjs'),{OWNER_CHECK:'on'});
+  assert.match(js.headers.get('Content-Type'),/javascript/);
+  const code=await js.text();
+  assert.match(code,/'X-Dry-Run': '1'/); assert.match(code,/'X-Limit-Test': 'public'/);
+});
