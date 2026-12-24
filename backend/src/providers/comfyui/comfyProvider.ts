@@ -11,6 +11,7 @@ import {
   type ProviderHealth,
   type ProviderOutput,
 } from '../types.ts';
+import { lockChroma, parseColour, productSelection, tintSelection } from '../../services/colorGuide.ts';
 import { cleanSketch } from '../../services/sketchCleanup.ts';
 import { ComfyClient, ComfyUnavailableError, type ComfyHistoryEntry } from './client.ts';
 import { bindWorkflow, loadWorkflow, type BindingValue, type Workflow } from './workflow.ts';
@@ -29,8 +30,12 @@ export interface ComfyOptions {
   /** A prompt missing from both /queue and /history this long is treated as lost (ms). */
   lostJobGraceMs?: number;
   freeMemoryAfterJob?: boolean;
+  /** Denoise for a colour-guided edit at strength 1 (the selection is pre-tinted, so it need not be redrawn from noise). */
+  colorGuideDenoise?: number;
   workflowDir?: string;
 }
+
+export const DEFAULT_COLOR_GUIDE_DENOISE = 0.55;
 
 const DEFAULT_NEGATIVE = 'blurry, low quality, distorted, deformed, watermark, text, signature';
 const LOW_VRAM_MB = 6144;
@@ -142,7 +147,7 @@ export class ComfyUIProvider implements ImageProvider {
   private last: { at: string; ok: boolean; code?: string; message?: string; durationMs: number } | null = null;
 
   constructor(opts: ComfyOptions) {
-    this.opts = { pollErrorToleranceMs: 15_000, lostJobGraceMs: 10_000, freeMemoryAfterJob: false, ...opts };
+    this.opts = { pollErrorToleranceMs: 15_000, lostJobGraceMs: 10_000, freeMemoryAfterJob: false, colorGuideDenoise: DEFAULT_COLOR_GUIDE_DENOISE, ...opts };
     this.generateWf = loadWorkflow('sketch-to-image', opts.workflowDir);
     this.studioWf = loadWorkflow('sketch-to-image-studio', opts.workflowDir);
     this.inpaintWf = loadWorkflow('inpaint', opts.workflowDir);
@@ -288,20 +293,32 @@ export class ComfyUIProvider implements ImageProvider {
 
   async edit(req: EditRequest, ctx: ProviderContext): Promise<ProviderOutput> {
     const size = editRenderSize(req.width, req.height, this.opts.maxSide);
-    const image = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
     const mask = await sharp(req.mask).resize(size.width, size.height, { fit: 'fill', kernel: 'nearest' }).png().toBuffer();
-    const values = { ...this.common(req), prompt: emphasize(req.prompt) };
-    return {
-      image:
-        req.editMode === 'inpaint'
-          ? await this.execute(this.inpaintWf, { ...values, checkpoint: this.opts.inpaintCheckpoint }, { image, mask }, ctx)
-          : await this.execute(
-              this.restyleWf,
-              { ...values, checkpoint: this.opts.checkpoint, controlnet: this.opts.controlnet },
-              { image, mask },
-              ctx,
-            ),
-    };
+    const maskBytes = await sharp(mask).extractChannel(0).raw().toBuffer();
+    // A colour named in the prompt is painted into the selection first (brightness detail kept), so the
+    // model refines the right colour instead of guessing it from noise and the surrounding context.
+    const target = req.colorGuide === false ? null : parseColour(req.prompt);
+    const crop = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).ensureAlpha().raw().toBuffer();
+    // Only the product is tinted and corrected: backdrop the mask happens to cover stays as it is.
+    const guided = target ? productSelection(crop, maskBytes, size.width, size.height) : maskBytes;
+    if (target) tintSelection(crop, guided, target.rgb, size.width, size.height);
+    const image = await sharp(crop, { raw: { ...size, channels: 4 } }).png().toBuffer();
+    const strength = target ? req.strength * this.opts.colorGuideDenoise : req.strength;
+    const values = { ...this.common(req), strength, prompt: emphasize(req.prompt) };
+    const out =
+      req.editMode === 'inpaint'
+        ? await this.execute(this.inpaintWf, { ...values, checkpoint: this.opts.inpaintCheckpoint }, { image, mask }, ctx)
+        : await this.execute(
+            this.restyleWf,
+            { ...values, checkpoint: this.opts.checkpoint, controlnet: this.opts.controlnet },
+            { image, mask },
+            ctx,
+          );
+    if (!target) return { image: out };
+    // If the render still drifted from the requested colour, pull its average chroma back. Luma is kept.
+    const rendered = await sharp(out).resize(size.width, size.height, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
+    lockChroma(rendered, guided, target.rgb);
+    return { image: await sharp(rendered, { raw: { ...size, channels: 4 } }).png().toBuffer() };
   }
 
   private common(req: GenerateRequest): Record<string, BindingValue> {

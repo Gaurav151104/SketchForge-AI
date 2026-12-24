@@ -160,7 +160,11 @@ export class JobQueue {
         strength: input.params?.strength ?? (input.type === 'edit' ? 1 : 0.75),
         ...(input.type === 'generate'
           ? { cleanup: input.params?.cleanup ?? true, background: input.params?.background ?? 'studio' }
-          : { detail: input.params?.detail ?? DEFAULT_EDIT_DETAIL, editMode: input.params?.editMode ?? 'restyle' }),
+          : {
+              detail: input.params?.detail ?? DEFAULT_EDIT_DETAIL,
+              editMode: input.params?.editMode ?? 'restyle',
+              colorGuide: input.params?.colorGuide ?? true,
+            }),
       },
       inputAssetId: input.inputAssetId,
       maskAssetId: input.maskAssetId ?? null,

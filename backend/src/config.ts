@@ -70,6 +70,8 @@ const schema = z
     COMFYUI_CONTROLNET: z.string().min(1).default('control_v11p_sd15_lineart_fp16.safetensors'),
     COMFYUI_MAX_SIDE: z.coerce.number().int().min(256).max(2048).default(768),
     COMFYUI_CFG: z.coerce.number().min(1).max(30).default(7),
+    /** Denoise of a colour-guided edit at strength 1. Lower keeps more of the original texture and shape. */
+    COMFYUI_COLOR_GUIDE_DENOISE: z.coerce.number().min(0.2).max(1).default(0.55),
     COMFYUI_POLL_MS: z.coerce.number().int().min(50).default(1000),
     /** How long ComfyUI may be unreachable mid-job (e.g. a restart) before the attempt fails. */
     COMFYUI_POLL_ERROR_TOLERANCE_MS: z.coerce.number().int().min(0).default(15_000),

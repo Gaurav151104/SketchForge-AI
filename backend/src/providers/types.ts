@@ -35,6 +35,8 @@ export interface EditRequest extends GenerateRequest {
   mask: Buffer;
   /** 'restyle' keeps the selection's structure and changes colour or material; 'inpaint' repaints it freely. */
   editMode?: 'restyle' | 'inpaint' | undefined;
+  /** Pre-tint the selection to a colour named in the prompt and refine it at reduced denoise (default true). */
+  colorGuide?: boolean | undefined;
 }
 
 export interface ProviderOutput {

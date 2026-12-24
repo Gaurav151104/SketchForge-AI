@@ -17,6 +17,7 @@ const params = z
     background: z.enum(['studio', 'scene']).optional(),
     detail: z.number().min(0).max(1).optional(),
     editMode: z.enum(['restyle', 'inpaint']).optional(),
+    colorGuide: z.boolean().optional(),
   })
   .strict();
 
@@ -43,7 +44,7 @@ const createJob = z
     for (const key of ['cleanup', 'background'] as const)
       if (v.type === 'edit' && v.params?.[key] !== undefined)
         ctx.addIssue({ code: 'custom', path: ['params', key], message: `${key} applies to generate jobs only.` });
-    for (const key of ['detail', 'editMode'] as const)
+    for (const key of ['detail', 'editMode', 'colorGuide'] as const)
       if (v.type === 'generate' && v.params?.[key] !== undefined)
         ctx.addIssue({ code: 'custom', path: ['params', key], message: `${key} applies to edit jobs only.` });
   });

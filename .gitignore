@@ -14,3 +14,6 @@ Thumbs.db
 *.tar.gz
 *.pem
 *.key
+
+# Wrangler build and login cache
+.wrangler/

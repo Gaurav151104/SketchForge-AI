@@ -8,6 +8,14 @@ Draw a product, select a component and try a different finish. SketchForge keeps
 
 These are bundled gallery assets. The local GPU test is documented separately below.
 
+## Try a design
+
+Open [SketchForge Studio](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html) and choose **Try a lamp outline** or **Import**. Choose **Generate → Offline demo → Preview demo** to test the editor without uploading your drawing. Accept the preview or discard it.
+
+For an edit, press **B**, brush over one part and choose **Generate**. In cloud mode, name the part and the change, such as “Make the sole orange and preserve the tread.” Cloud generation sends the full canvas and prompt to Cloudflare. The selection stays in your browser and limits which pixels are applied. Check the edges before accepting. Choose **Export PNG** to download the result.
+
+Cloud AI currently requires the owner's preview key. [Deployment and limits](CLOUDFLARE.md) · [Privacy Policy](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/privacy.html) · [Terms and Conditions](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/terms.html)
+
 ## Choose a mode
 
 | Mode | What you can do | What you need |
