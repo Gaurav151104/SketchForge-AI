@@ -175,3 +175,18 @@ test('edge blending ignores real content changes outside the selection',()=>{
   const out=blendEdges(base,candidate,mask,{reach:8});
   assert.deepEqual(Array.from(out.data.slice((20*w+21)*4,(20*w+21)*4+3)),[250,110,20]);
 });
+test('edge blending corrects backdrop next to new content without tinting the new content',()=>{
+  const w=80,h=60,base={width:w,height:h,data:new Uint8ClampedArray(w*h*4)};
+  const candidate={width:w,height:h,data:new Uint8ClampedArray(w*h*4)};
+  const mask=new Uint8Array(w*h);
+  for (let i=0;i<w*h;i++) {
+    const x=i%w,y=(i/w)|0;
+    base.data.set([210,210,210,255],i*4);
+    if (x>=10&&x<70&&y>=10&&y<50) mask[i]=255;
+    candidate.data.set(x>=10&&x<30&&y>=10&&y<50?[245,110,25,255]:[225,212,198,255],i*4);
+  }
+  const out=composite(base,blendEdges(base,candidate,mask,{reach:10}),mask,0);
+  const at=(x,y)=>Array.from(out.slice((y*w+x)*4,(y*w+x)*4+3));
+  assert.deepEqual(at(10,30),[245,110,25],'orange at the edge keeps its colour');
+  assert.ok(Math.max(...at(69,30).map(v=>Math.abs(v-210)))<=2,'backdrop at the edge matches');
+});

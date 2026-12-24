@@ -80,31 +80,41 @@ function soften(values, w, h, r) {
 // A whole-image render often shifts the overall tone (a warmer backdrop, a lighter shadow).
 // Composited through a selection, that shift shows as a patch. Measure it just outside the
 // selection, where both images should agree, and remove it from the result near the edge.
-// Large differences there are real content changes and are ignored. Deep inside the
-// selection the result is left as rendered.
+// Large differences there are real content changes and are ignored. Only result pixels that
+// look like their surroundings (the same backdrop or shadow) are corrected, so new content
+// such as a recoloured part keeps its colour. Far inside the selection nothing changes.
 export function blendEdges(source, result, approved, options = {}) {
   const { width: w, height: h, data } = source;
   const ring = options.ring ?? 8;
-  const reach = options.reach ?? Math.max(8, Math.round(Math.max(w, h) / 40));
+  const reach = options.reach ?? Math.max(8, Math.round(Math.max(w, h) / 16));
   const limit = options.limit ?? 48;
+  const similar = options.similar ?? 24;
   const outside = feather(invert(approved), w, h, ring);
   const depth = feather(approved, w, h, reach);
   const weight = new Float32Array(w * h);
   const shift = [0, 1, 2].map(() => new Float32Array(w * h));
+  const around = [0, 1, 2].map(() => new Float32Array(w * h));
   for (let i = 0; i < weight.length; i++) {
     if (approved[i] || outside[i] === 255 || result.data[4 * i + 3] < 255) continue;
     const d = [0, 1, 2].map((c) => data[4 * i + c] - result.data[4 * i + c]);
     if (Math.max(...d.map(Math.abs)) > limit) continue;
     weight[i] = 1;
-    for (let c = 0; c < 3; c++) shift[c][i] = d[c];
+    for (let c = 0; c < 3; c++) {
+      shift[c][i] = d[c];
+      around[c][i] = result.data[4 * i + c];
+    }
   }
   soften(weight, w, h, reach);
-  for (const s of shift) soften(s, w, h, reach);
+  for (const s of [...shift, ...around]) soften(s, w, h, reach);
   const out = result.data.slice();
   for (let i = 0; i < weight.length; i++) {
     if (!approved[i] || weight[i] < 1e-3) continue;
-    const amount = Math.min(1, 2 - (2 * depth[i]) / 255);
-    if (amount <= 0) continue;
+    const fade = Math.min(1, 2 - (2 * depth[i]) / 255);
+    if (fade <= 0) continue;
+    let gap = 0;
+    for (let c = 0; c < 3; c++) gap += (result.data[4 * i + c] - around[c][i] / weight[i]) ** 2;
+    const amount = fade * Math.exp(-gap / (2 * similar * similar));
+    if (amount < 0.01) continue;
     for (let c = 0; c < 3; c++) out[4 * i + c] = result.data[4 * i + c] + (amount * shift[c][i]) / weight[i];
   }
   return { width: w, height: h, data: out };
