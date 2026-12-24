@@ -3,7 +3,7 @@ const reply = (message, status, headers = {}) =>
   new Response(message, { status, headers: {'Cache-Control':'no-store', ...headers} });
 // The headers vercel.json sets for the demo, so the Studio gets them here too.
 const security = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
@@ -35,6 +35,27 @@ export const limitsOf = env => ({
 });
 const isPublic = env => env.PUBLIC_AI === 'on';
 const keyed = env => Boolean(env.PREVIEW_KEY && env.PREVIEW_KEY.length >= 24);
+const turnstile = env => Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET);
+const siteverify = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+// Cloudflare Turnstile (free): each token is single use, issued for this hostname and the render action.
+async function human(request, env, url) {
+  const token = request.headers.get('X-Turnstile') || '';
+  if (!token || token.length > 2048) return reply('Complete the bot check, then try again.',403);
+  const form = new FormData();
+  form.append('secret', env.TURNSTILE_SECRET);
+  form.append('response', token);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (ip) form.append('remoteip', ip);
+  let result;
+  try {
+    const res = await fetch(siteverify, {method:'POST', body:form, signal:AbortSignal.timeout(10000)});
+    result = await res.json();
+  } catch { return reply('The bot check is unavailable. Try again shortly.',503); }
+  if (!result?.success || result.hostname !== url.hostname || result.action !== 'render')
+    return reply('The bot check failed. Reload the page and try again.',403);
+  return null;
+}
 
 // Network addresses are never stored: only a hash that changes every day.
 async function clientOf(request, env, day) {
@@ -52,7 +73,8 @@ export default {
     if (url.pathname === '/api/limits') {
       if (request.method !== 'GET') return secure(reply('GET only',405));
       const {perMinute, perDay} = limitsOf(env);
-      return secure(Response.json({access: isPublic(env) ? 'public' : 'key', perMinute, perDay},
+      return secure(Response.json({access: isPublic(env) ? 'public' : 'key', perMinute, perDay,
+        turnstile: turnstile(env) ? env.TURNSTILE_SITE_KEY : null},
         {headers:{'Cache-Control':'no-store'}}));
     }
     return secure(await render(request, env, url));
@@ -70,6 +92,8 @@ async function render(request, env, url) {
   if (site && site !== 'same-origin') return reply('Check your preview key.',403);
   if (!owner && (auth !== null || !isPublic(env))) return reply('Check your preview key.',403);
   if (!env.LIMITER) return reply('Cloud preview is locked.',503);
+  // Public use also needs the bot check, so it fails closed without Turnstile.
+  if (!owner && !turnstile(env)) return reply('Cloud preview is locked.',503);
   if (request.headers.get('Content-Type') !== 'image/png') return reply('PNG required.',415);
   const size = Number(request.headers.get('Content-Length'));
   if (!Number.isInteger(size) || size < 33 || size > 5000000) return reply('Invalid upload size.',413);
@@ -90,6 +114,13 @@ async function render(request, env, url) {
   // without spending quota: X-Limit-Test: public counts as a public client, X-Dry-Run skips the model.
   const asPublic = owner && request.headers.get('X-Limit-Test') === 'public';
   const dry = owner && request.headers.get('X-Dry-Run') === '1';
+  // Visitors always pass the bot check before a render counts. The owner's public test runs it
+  // when a token is sent, so it can be verified live.
+  if (!owner || (asPublic && request.headers.has('X-Turnstile'))) {
+    if (!turnstile(env)) return reply('Cloud preview is locked.',503);
+    const refused = await human(request, env, url);
+    if (refused) return refused;
+  }
   let ticket = null, limiter = null;
   if (env.LIMITER) {
     const day = new Date().toISOString().slice(0, 10);

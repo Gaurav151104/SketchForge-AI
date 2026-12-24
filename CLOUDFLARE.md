@@ -30,4 +30,11 @@ Each visitor also gets one render at a time. Over a limit the Worker answers 429
 
 The owner can test the public limits without spending quota by sending the key with `X-Limit-Test: public` and `X-Dry-Run: 1`. Such a request counts as a separate test visitor and skips the model.
 
-Before opening it publicly, consider adding Turnstile (free, set up in the dashboard) to stop scripted use. Never distribute the owner key.
+## Bot protection (Turnstile)
+
+Cloudflare Turnstile (free) checks that public renders come from a person. Most people see nothing, and some are asked for one click. The Worker verifies each single-use token with Cloudflare before a render counts: it must be valid and issued for this hostname with the action `render`. Failed checks never reach the model or the limits, and if Cloudflare cannot be reached, the render is refused. Public mode stays locked until both values are set:
+
+- `TURNSTILE_SITE_KEY`, a public variable in wrangler.jsonc. Studio reads it from `/api/limits`.
+- `TURNSTILE_SECRET`: `npx wrangler@4 secret put TURNSTILE_SECRET`.
+
+Create the widget in the dashboard under Turnstile (managed mode, hostname of the preview), or with the API using the `challenge-widgets.write` scope. The preview key skips Turnstile. The owner can still test it: a public dry run (`X-Limit-Test: public`, `X-Dry-Run: 1`) that sends `X-Turnstile` is verified like a visitor's request. Never distribute the owner key.
