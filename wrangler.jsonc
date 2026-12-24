@@ -14,7 +14,7 @@
     "LIMIT_PER_MINUTE": "2",
     "LIMIT_PER_DAY": "8",
     "LIMIT_GLOBAL_DAY": "60",
-    "LIMIT_OWNER_DAY": "100"
+    "LIMIT_OWNER_DAY": "60"
   },
   "observability": { "enabled": false }
 }

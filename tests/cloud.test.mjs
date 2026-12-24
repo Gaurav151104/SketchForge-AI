@@ -19,7 +19,7 @@ function request(token=key, source=origin, width=1200, extra={}) {
 }
 test('blocks unauthorised or invalid uploads before inference',async()=>{
   let calls=0;
-  const env={PREVIEW_KEY:key,AI:{run(){calls++;}}};
+  const env={LIMITER:limiter({now:Date.now()}).binding,PREVIEW_KEY:key,AI:{run(){calls++;}}};
   assert.equal((await worker.fetch(request(),{AI:env.AI})).status,503);
   assert.equal((await worker.fetch(request('bad'),env)).status,403);
   assert.equal((await worker.fetch(request(key,'https://other.example'),env)).status,403);
@@ -41,7 +41,7 @@ test('static files and API replies carry the demo security headers',async()=>{
   assert.equal((await worker.fetch(new Request(origin+'/api/other'),env)).status,404);
 });
 test('one image request with canvas and prompt',async()=>{
-  const response=await worker.fetch(request(),{PREVIEW_KEY:key,AI:{async run(model,{multipart}) {
+  const response=await worker.fetch(request(),{LIMITER:limiter({now:Date.now()}).binding,PREVIEW_KEY:key,AI:{async run(model,{multipart}) {
     assert.match(model,/klein-4b$/);
     const fields=await new Response(multipart.body,{headers:{'Content-Type':multipart.contentType}}).formData();
     assert.equal(fields.get('input_image_0').size,33);
@@ -91,7 +91,7 @@ test('limiter enforces per-minute, per-day, global and owner caps and resets',()
   const daily=take('a'); assert.equal(daily.ok,false); assert.match(daily.message,/Daily limit of 3/);
   assert.ok(take('b').ok); assert.ok(take('b').ok);
   const global=take('c'); assert.equal(global.ok,false); assert.match(global.message,/today's renders/);
-  for (let i=0;i<4;i++) assert.ok(take('owner',true).ok);
+
   assert.equal(take('owner',true).ok,false);
   clock.now=Date.parse('2026-12-25T00:00:01Z');
   assert.ok(take('a').ok); assert.ok(take('c').ok); assert.ok(take('owner',true).ok);
@@ -189,4 +189,16 @@ test('edge blending corrects backdrop next to new content without tinting the ne
   const at=(x,y)=>Array.from(out.slice((y*w+x)*4,(y*w+x)*4+3));
   assert.deepEqual(at(10,30),[245,110,25],'orange at the edge keeps its colour');
   assert.ok(Math.max(...at(69,30).map(v=>Math.abs(v-210)))<=2,'backdrop at the edge matches');
+});
+
+test('owner reservations share the global allowance and require the limiter',async()=>{
+  const {instance}=limiter({now:Date.now()});
+  const owner=()=>instance.reserve({client:'owner',owner:true,limits});
+  for(let i=0;i<4;i++) assert.ok(owner().ok);
+  assert.equal(owner().ok,false);
+  const last=instance.reserve({client:'visitor',owner:false,limits});
+  assert.ok(last.ok);
+  assert.equal(last.remaining,0);
+  assert.equal(instance.reserve({client:'visitor2',owner:false,limits}).ok,false);
+  assert.equal((await worker.fetch(request(),{PREVIEW_KEY:key,AI:ok})).status,503);
 });

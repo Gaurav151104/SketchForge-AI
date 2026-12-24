@@ -21,12 +21,12 @@ A SQLite-backed Durable Object (included in Workers Free) counts every render ex
 |---|---|---|
 | `LIMIT_PER_MINUTE` | 2 | each visitor |
 | `LIMIT_PER_DAY` | 8 | each visitor (UTC day) |
-| `LIMIT_GLOBAL_DAY` | 60 | all visitors together |
-| `LIMIT_OWNER_DAY` | 100 | the preview key |
+| `LIMIT_GLOBAL_DAY` | 60 | all visitors and the owner combined |
+| `LIMIT_OWNER_DAY` | 60 | preview key, within the shared cap |
 
 Each visitor also gets one render at a time. Over a limit the Worker answers 429 with `Retry-After`, and Studio shows the message. Visitors are told apart by a SHA-256 hash of their IP address, the UTC date and a salt (`LIMIT_SALT` if set, otherwise the preview key). Raw addresses are never stored, and the counts expire after a day. Requests must come from the preview's own origin (`Origin`, and `Sec-Fetch-Site` where the browser sends it), with a 1200 × 800 PNG under 5 MB and a prompt of up to 1000 characters.
 
-`PUBLIC_AI` is `off`: only the key can render. Set it to `on` to let anyone render within the visitor and global limits. Public mode refuses to run without the limiter. Check the free Workers AI allowance before raising `LIMIT_GLOBAL_DAY`. On Workers Free, going over the allowance makes requests fail; it is never billed.
+`PUBLIC_AI` is `off`: only the key can render. Set it to `on` to let anyone render within the visitor and global limits. Every mode refuses to run without the limiter. Check the free Workers AI allowance before raising `LIMIT_GLOBAL_DAY`. The cap counts reservations, including failed inference and dry runs. It cannot measure other Workers on the same account. Keep Workers Free and check the Cloudflare dashboard for actual usage.
 
 The owner can test the public limits without spending quota by sending the key with `X-Limit-Test: public` and `X-Dry-Run: 1`. Such a request counts as a separate test visitor and skips the model.
 

@@ -31,7 +31,7 @@ export const limitsOf = env => ({
   perMinute: number(env.LIMIT_PER_MINUTE, 2),
   perDay: number(env.LIMIT_PER_DAY, 8),
   globalDay: number(env.LIMIT_GLOBAL_DAY, 60),
-  ownerDay: number(env.LIMIT_OWNER_DAY, 100)
+  ownerDay: number(env.LIMIT_OWNER_DAY, 60)
 });
 const isPublic = env => env.PUBLIC_AI === 'on';
 const keyed = env => Boolean(env.PREVIEW_KEY && env.PREVIEW_KEY.length >= 24);
@@ -69,8 +69,7 @@ async function render(request, env, url) {
   const site = request.headers.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin') return reply('Check your preview key.',403);
   if (!owner && (auth !== null || !isPublic(env))) return reply('Check your preview key.',403);
-  // Public use is only safe with the counters, so it fails closed without them.
-  if (!env.LIMITER && !owner) return reply('Cloud preview is locked.',503);
+  if (!env.LIMITER) return reply('Cloud preview is locked.',503);
   if (request.headers.get('Content-Type') !== 'image/png') return reply('PNG required.',415);
   const size = Number(request.headers.get('Content-Length'));
   if (!Number.isInteger(size) || size < 33 || size > 5000000) return reply('Invalid upload size.',413);
@@ -154,6 +153,10 @@ export class Limiter {
     this.sql.exec('DELETE FROM hits WHERE expires < ?', now);
     for (const [id, until] of this.busy) if (until < now) this.busy.delete(id);
     const refuse = (message, retry) => ({ok:false, message, retry});
+    // Include reservations from before deployment, even when access mode changes.
+    const used = this.count('g:' + day) + this.count('o:' + day);
+    if (used >= limits.globalDay)
+      return refuse("The free preview has used today's renders. Try again in " + hours(midnight - now) + " h.", toMidnight);
     const buckets = owner ? [['o:' + day, limits.ownerDay, midnight]] : [
       ['m:' + client + ':' + minute, limits.perMinute, (minute + 1) * 60000],
       ['d:' + client + ':' + day, limits.perDay, midnight],
@@ -169,7 +172,7 @@ export class Limiter {
     for (const [bucket, , expires] of buckets) this.add(bucket, expires);
     if (!owner) this.busy.set(client, now + 180000);
     const [bucket, max] = owner ? buckets[0] : buckets[1];
-    return {ok:true, client, remaining: Math.max(0, max - this.count(bucket))};
+    return {ok:true, client, remaining: Math.max(0, Math.min(max - this.count(bucket), limits.globalDay - used - 1))};
   }
   async fetch(request) {
     const body = await request.json();
