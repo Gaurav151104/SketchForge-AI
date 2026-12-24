@@ -38,3 +38,5 @@ Cloudflare Turnstile (free) checks that public renders come from a person. Most 
 - `TURNSTILE_SECRET`: `npx wrangler@4 secret put TURNSTILE_SECRET`.
 
 Create the widget in the dashboard under Turnstile (managed mode, hostname of the preview), or with the API using the `challenge-widgets.write` scope. The preview key skips Turnstile. The owner can still test it: a public dry run (`X-Limit-Test: public`, `X-Dry-Run: 1`) that sends `X-Turnstile` is verified like a visitor's request. Never distribute the owner key.
+
+**Temporary owner check.** `npx wrangler@4 deploy --var OWNER_CHECK:on` serves `/owner/turnstile-check`. That page shows the real widget and sends its token with the preview key as a public dry run, then sends the same token again to confirm it is refused. Nothing is rendered. A plain `npx wrangler@4 deploy` removes the page.
