@@ -69,30 +69,135 @@ export function parseColour(prompt: string): TargetColour | null {
   return { name: [...prefix, best.name].join(' '), rgb: { r: Math.round(r), g: Math.round(g), b: Math.round(b) } };
 }
 
+/** Box blur of a single-channel image, two passes (close to Gaussian). */
+function blur(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  let a = src, b = new Float32Array(w * h);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) {
+      let s = 0;
+      const row = y * w;
+      for (let x = -r; x <= r; x++) s += a[row + Math.min(w - 1, Math.max(0, x))]!;
+      for (let x = 0; x < w; x++) {
+        b[row + x] = s / (2 * r + 1);
+        s += a[row + Math.min(w - 1, x + r + 1)]! - a[row + Math.max(0, x - r)]!;
+      }
+    }
+    const c = new Float32Array(w * h);
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let y = -r; y <= r; y++) s += b[Math.min(h - 1, Math.max(0, y)) * w + x]!;
+      for (let y = 0; y < h; y++) {
+        c[y * w + x] = s / (2 * r + 1);
+        s += b[Math.min(h - 1, y + r + 1) * w + x]! - b[Math.max(0, y - r) * w + x]!;
+      }
+    }
+    a = c;
+    b = new Float32Array(w * h);
+  }
+  return a;
+}
+
+const percentile = (values: number[], p: number) => {
+  if (!values.length) return 0;
+  const s = values.slice().sort((x, y) => x - y);
+  return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]!;
+};
+
 /**
- * Recolours the selected pixels to the target while keeping their brightness detail: the selection's
- * mean luma moves to the target's, deviations from the mean (texture, seams, shading) are kept, and the
- * chroma becomes the target's. RGBA in place; mask is one byte per pixel (>= 128 = selected).
+ * Recolours the selected pixels to the target while keeping their brightness detail. Brightness is
+ * split into broad shading (blurred luma) and fine texture (the rest: grain, creases, stitching).
+ * Texture keeps its full amplitude; shading is compressed only as much as the target's brightness
+ * leaves room for, and for very light or dark targets the mean may move up to 35 levels inward so
+ * nothing clips (a black-to-white change no longer flattens into pure white). Chroma becomes the
+ * target's. RGBA in place, `width` × `height`; mask is one byte per pixel (>= 128 = selected).
  */
-export function tintSelection(rgba: Buffer | Uint8Array, mask: Uint8Array, target: Rgb): void {
-  let sum = 0, n = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i]! >= 128) { sum += toY(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!); n++; }
-  if (!n) return;
-  const meanY = sum / n;
+export function tintSelection(rgba: Buffer | Uint8Array, mask: Uint8Array, target: Rgb, width: number, height: number): void {
+  const n = mask.length;
+  const luma = new Float32Array(n);
+  for (let i = 0; i < n; i++) luma[i] = toY(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
+  const shade = blur(luma, width, height, Math.max(2, Math.round(Math.max(width, height) / 120)));
+  const dShade: number[] = [], fineUp: number[] = [], fineDown: number[] = [];
+  let sum = 0, count = 0;
+  for (let i = 0; i < n; i++) if (mask[i]! >= 128) { sum += shade[i]!; count++; }
+  if (!count) return;
+  const meanShade = sum / count;
+  for (let i = 0; i < n; i++) {
+    if (mask[i]! < 128) continue;
+    dShade.push(shade[i]! - meanShade);
+    const d = luma[i]! - shade[i]!;
+    if (d > 0) fineUp.push(d);
+    else fineDown.push(-d);
+  }
+  const lo = Math.min(0, percentile(dShade, 0.02)), hi = Math.max(0, percentile(dShade, 0.98));
+  const up = percentile(fineUp, 0.98), down = percentile(fineDown, 0.98);
   const ty = toY(target.r, target.g, target.b), tcb = toCb(target.r, target.g, target.b), tcr = toCr(target.r, target.g, target.b);
-  // Keep relative shading, but compress it for very dark or very light targets so it fits the range.
-  const room = Math.min(ty, 255 - ty);
-  const contrast = Math.min(1, Math.max(0.35, room / 90));
-  for (let i = 0; i < mask.length; i++) {
+  const MIN = 8, MAX = 250, SHIFT = 35;
+  // Shading gain that fits around a centre with the fine texture kept whole.
+  const gain = (c: number) => Math.min(1, hi > 0 ? (MAX - c - up) / hi : 1, lo < 0 ? (c - MIN - down) / -lo : 1);
+  // Keep the target's brightness when the detail fits well enough; otherwise move toward the side with
+  // more room (at most 15 levels, or SHIFT for near-white and near-black) (a white target becomes a light grey-white that still shows grain).
+  const towards = MAX - ty < ty - MIN ? -1 : 1;
+  let centre = ty, k = gain(ty);
+  // Only near-white and near-black targets may move far; a mid colour would visibly change shade.
+  const limit = ty > 190 || ty < 30 ? SHIFT : 15;
+  for (let s = 5; s <= limit && k < 0.4; s += 5) {
+    const c = Math.min(MAX, Math.max(MIN, ty + towards * s));
+    if (gain(c) > k) { centre = c; k = gain(c); }
+  }
+  let fg = 1;
+  if (k < 0.15) {
+    k = 0.15;
+    fg = Math.max(0.1, Math.min(1, up > 0 ? (MAX - centre - k * hi) / up : 1, down > 0 ? (centre - MIN + k * lo) / down : 1));
+  }
+  for (let i = 0; i < n; i++) {
     if (mask[i]! < 128) continue;
     const p = i * 4;
-    const y = clamp(ty + (toY(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) - meanY) * contrast);
+    const y = clamp(centre + (shade[i]! - meanShade) * k + (luma[i]! - shade[i]!) * fg);
     rgba[p] = clamp(Math.round(y + 1.402 * tcr));
     rgba[p + 1] = clamp(Math.round(y - 0.344136 * tcb - 0.714136 * tcr));
     rgba[p + 2] = clamp(Math.round(y + 1.772 * tcb));
   }
 }
 
+/**
+ * The selection minus plain backdrop: light, near-neutral pixels connected to the crop's border
+ * through such pixels with only gentle steps between neighbours (studio walls and floors are smooth
+ * gradients; product edges are not). A mask drawn a little past the product would otherwise paint
+ * the backdrop, and at reduced denoise the model keeps it (a coloured fringe). Falls back to the
+ * whole selection if the backdrop would claim most of it (the user selected background on purpose).
+ */
+export function productSelection(rgba: Buffer | Uint8Array, mask: Uint8Array, width: number, height: number): Uint8Array {
+  const n = width * height;
+  const backdropLike = (i: number) => {
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    return Math.min(r, g, b) >= 185 && Math.max(r, g, b) - Math.min(r, g, b) <= 16;
+  };
+  const step = (i: number, j: number) =>
+    Math.max(Math.abs(rgba[i * 4]! - rgba[j * 4]!), Math.abs(rgba[i * 4 + 1]! - rgba[j * 4 + 1]!), Math.abs(rgba[i * 4 + 2]! - rgba[j * 4 + 2]!));
+  const seen = new Uint8Array(n);
+  const stack: number[] = [];
+  const seed = (i: number) => { if (!seen[i] && backdropLike(i)) { seen[i] = 1; stack.push(i); } };
+  for (let x = 0; x < width; x++) { seed(x); seed((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y++) { seed(y * width); seed(y * width + width - 1); }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width;
+    for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= n || seen[j] || !backdropLike(j) || step(i, j) > 4) continue;
+      seen[j] = 1;
+      stack.push(j);
+    }
+  }
+  let selected = 0, backdrop = 0;
+  const product = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]! < 128) continue;
+    selected++;
+    if (seen[i]) backdrop++;
+    else product[i] = 255;
+  }
+  return backdrop > selected * 0.5 ? mask : product;
+}
 /** Mean chroma distance (0–~180) between the selection and the target. */
 export function chromaDistance(rgba: Buffer | Uint8Array, mask: Uint8Array, target: Rgb): number {
   let cb = 0, cr = 0, n = 0;

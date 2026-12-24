@@ -11,7 +11,7 @@ import {
   type ProviderHealth,
   type ProviderOutput,
 } from '../types.ts';
-import { lockChroma, parseColour, tintSelection } from '../../services/colorGuide.ts';
+import { lockChroma, parseColour, productSelection, tintSelection } from '../../services/colorGuide.ts';
 import { cleanSketch } from '../../services/sketchCleanup.ts';
 import { ComfyClient, ComfyUnavailableError, type ComfyHistoryEntry } from './client.ts';
 import { bindWorkflow, loadWorkflow, type BindingValue, type Workflow } from './workflow.ts';
@@ -299,7 +299,9 @@ export class ComfyUIProvider implements ImageProvider {
     // model refines the right colour instead of guessing it from noise and the surrounding context.
     const target = req.colorGuide === false ? null : parseColour(req.prompt);
     const crop = await sharp(req.image).resize(size.width, size.height, { fit: 'fill', kernel: 'lanczos3' }).ensureAlpha().raw().toBuffer();
-    if (target) tintSelection(crop, maskBytes, target.rgb);
+    // Only the product is tinted and corrected: backdrop the mask happens to cover stays as it is.
+    const guided = target ? productSelection(crop, maskBytes, size.width, size.height) : maskBytes;
+    if (target) tintSelection(crop, guided, target.rgb, size.width, size.height);
     const image = await sharp(crop, { raw: { ...size, channels: 4 } }).png().toBuffer();
     const strength = target ? req.strength * this.opts.colorGuideDenoise : req.strength;
     const values = { ...this.common(req), strength, prompt: emphasize(req.prompt) };
@@ -315,7 +317,7 @@ export class ComfyUIProvider implements ImageProvider {
     if (!target) return { image: out };
     // If the render still drifted from the requested colour, pull its average chroma back. Luma is kept.
     const rendered = await sharp(out).resize(size.width, size.height, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
-    lockChroma(rendered, maskBytes, target.rgb);
+    lockChroma(rendered, guided, target.rgb);
     return { image: await sharp(rendered, { raw: { ...size, channels: 4 } }).png().toBuffer() };
   }
 
