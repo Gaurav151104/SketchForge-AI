@@ -19,7 +19,7 @@ describe('generate jobs with the mock provider', () => {
     const job = await createJob(srv, { inputAssetId: sketch, clientRef: 'project-1', params: { seed: 42 } });
     assert.equal(job.status, 'queued');
     assert.equal(job.provider, 'mock');
-    assert.deepEqual(job.params, { seed: 42, steps: 20, strength: 0.75 });
+    assert.deepEqual(job.params, { seed: 42, steps: 20, strength: 0.75, cleanup: true, background: 'studio' });
     assert.equal(job.eventsUrl, `/api/jobs/${job.id}/events`);
 
     const { events, headers } = await readSse(srv.url + job.eventsUrl);

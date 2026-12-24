@@ -13,6 +13,10 @@ const params = z
     seed: seed.optional(),
     steps: z.int().min(1).max(50).optional(),
     strength: z.number().min(0).max(1).optional(),
+    cleanup: z.boolean().optional(),
+    background: z.enum(['studio', 'scene']).optional(),
+    detail: z.number().min(0).max(1).optional(),
+    editMode: z.enum(['restyle', 'inpaint']).optional(),
   })
   .strict();
 
@@ -36,6 +40,12 @@ const createJob = z
       ctx.addIssue({ code: 'custom', path: ['maskAssetId'], message: 'Edit jobs need a mask.' });
     if (v.type === 'generate' && v.maskAssetId)
       ctx.addIssue({ code: 'custom', path: ['maskAssetId'], message: 'Generate jobs do not take a mask.' });
+    for (const key of ['cleanup', 'background'] as const)
+      if (v.type === 'edit' && v.params?.[key] !== undefined)
+        ctx.addIssue({ code: 'custom', path: ['params', key], message: `${key} applies to generate jobs only.` });
+    for (const key of ['detail', 'editMode'] as const)
+      if (v.type === 'generate' && v.params?.[key] !== undefined)
+        ctx.addIssue({ code: 'custom', path: ['params', key], message: `${key} applies to edit jobs only.` });
   });
 
 const listQuery = z

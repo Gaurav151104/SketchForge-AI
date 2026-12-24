@@ -4,6 +4,7 @@ import { AppError } from '../lib/errors.ts';
 import { ProviderError, type ImageProvider, type ProviderContext } from '../providers/types.ts';
 import type { AssetService } from '../services/assets.ts';
 import { compositeHard, protectedMismatches } from '../services/compositor.ts';
+import { transferDetail } from '../services/detailTransfer.ts';
 import { decodeProviderImage, encodeMask, encodeRgba, readMask, readRgba, type Rgba } from '../services/images.ts';
 import { cropMask, cropRgba, expandRegion, maskBounds, pasteRgba } from '../services/masks.ts';
 
@@ -68,8 +69,11 @@ export class JobRunner {
       ctx,
     );
     const patch = await this.decode(out.image, region.width, region.height);
-    const candidate: Rgba = { data: Buffer.from(base.data), width: base.width, height: base.height };
+    let candidate: Rgba = { data: Buffer.from(base.data), width: base.width, height: base.height };
     pasteRgba(candidate, patch, region.left, region.top);
+    // Restores fine texture the low-resolution render lost. Changes pixels inside the region only;
+    // the hard composite below still takes nothing but masked pixels from the candidate.
+    candidate = transferDetail(base, candidate, region, job.params.detail ?? 0);
 
     const { image, changedPixels } = compositeHard(base, candidate, mask);
     if (changedPixels === 0) throw new ProviderError('RESULT_UNCHANGED', 'The selected pixels did not change.');

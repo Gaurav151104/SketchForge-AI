@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import sharp from 'sharp';
-import { createJob, maskPng, postJson, upload, uploadSketch } from '../fixtures.ts';
+import { createJob, maskPng, postJson, rgbaToPng, sketchRgba, upload, uploadSketch } from '../fixtures.ts';
 import { startFakeComfy, type FakeComfy, type FakeComfyOptions } from '../fakeComfy.ts';
 import { json, readSse, startTestServer, waitForStatus, type TestServer } from '../helpers.ts';
 
@@ -71,32 +71,98 @@ describe('ComfyUI provider against a fake server', () => {
     assert.equal(wf['7']!.inputs.strength, 0.6);
     assert.equal(wf['1']!.inputs.ckpt_name, 'v1-5-pruned-emaonly-fp16.safetensors');
     assert.equal(wf['4']!.inputs.control_net_name, 'control_v11p_sd15_lineart_fp16.safetensors');
-    assert.deepEqual([wf['8']!.inputs.width, wf['8']!.inputs.height], [768, 512]);
     const uploaded = await sharp(fake.uploads.get(wf['2']!.inputs.image)!).metadata();
     assert.deepEqual([uploaded.width, uploaded.height], [768, 512]);
+    // Defaults: studio workflow, starting from a page that is white around the drawing and grey inside it.
+    assert.equal(wf['8']!.class_type, 'LoadImage');
+    const page = await sharp(fake.uploads.get(wf['8']!.inputs.image as string)!).greyscale().raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([page.info.width, page.info.height], [768, 512]);
+    assert.equal(page.data[5 * 768 + 5], 255, 'page corner is white');
+    assert.equal(page.data[256 * 768 + 384], 128, 'inside the ellipse is neutral grey');
+    assert.deepEqual(wf['9']!.inputs.latent_image, ['12', 0]);
+    assert.equal(wf['9']!.inputs.denoise, 0.97);
 
     const done = await json(await srv.fetch(`/api/jobs/${job.id}`));
+    assert.deepEqual(done.params, { seed: 321, steps: 12, strength: 0.6, cleanup: true, background: 'studio' });
     const meta = await sharp(Buffer.from(await (await srv.fetch(done.resultUrl)).arrayBuffer())).metadata();
     assert.deepEqual([meta.width, meta.height], [1200, 800]);
+  });
+
+  test('cleanup removes faint guide lines from the sketch ControlNet sees; background scene keeps the original workflow', async () => {
+    // Ellipse outline plus a faint construction line across the whole page.
+    const data = sketchRgba();
+    for (let y = 39; y <= 41; y++) for (let x = 0; x < 1200; x++) data.fill(200, (y * 1200 + x) * 4, (y * 1200 + x) * 4 + 3);
+    const guided = (await json(await upload(srv, 'sketch', await rgbaToPng(data)))).id;
+    const faintRow = async (name: string) => {
+      const { data: g, info } = await sharp(fake.uploads.get(name)!).greyscale().raw().toBuffer({ resolveWithObject: true });
+      const y = Math.round((40 * info.height) / 800);
+      return Math.min(...g.subarray(y * info.width, (y + 1) * info.width));
+    };
+
+    for (const [params, expectLine, latentNode] of [
+      [{}, false, 'LoadImage'],
+      [{ cleanup: false, background: 'scene' }, true, 'EmptyLatentImage'],
+    ] as const) {
+      const job = await createJob(srv, { inputAssetId: guided, params });
+      const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
+      assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+      const wf = fake.prompts.at(-1)!.workflow;
+      assert.equal(wf['8']!.class_type, latentNode);
+      const darkest = await faintRow(wf['2']!.inputs.image as string);
+      if (expectLine) assert.ok(darkest < 230, `guide line kept when cleanup is off (${darkest})`);
+      else assert.equal(darkest, 255, 'guide line removed');
+    }
+  });
+
+  test('a photo (not a line drawing) is sent unchanged and rendered as a scene', async () => {
+    const photo = Buffer.alloc(1200 * 800 * 4);
+    for (let i = 0; i < 1200 * 800; i++) photo.set([(i * 7) % 180, (i * 13) % 160, (i * 3) % 140, 255], i * 4);
+    const id = (await json(await upload(srv, 'sketch', await rgbaToPng(photo)))).id;
+    const job = await createJob(srv, { inputAssetId: id });
+    const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
+    assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+    const wf = fake.prompts.at(-1)!.workflow;
+    assert.equal(wf['8']!.class_type, 'EmptyLatentImage');
+    const sent = await sharp(fake.uploads.get(wf['2']!.inputs.image as string)!).metadata();
+    assert.equal(sent.channels, 4, 'colour image passed through, not the greyscale cleanup');
+  });
+
+  test('edit-only and generate-only params are rejected on the wrong job type', async () => {
+    const mask = await json(await upload(srv, 'mask', await maskPng({ left: 10, top: 10, width: 50, height: 50 })));
+    const bad = [
+      { type: 'generate', inputAssetId: sketch, prompt: 'x', params: { detail: 0.5 } },
+      { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'x', params: { cleanup: false } },
+      { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'x', params: { background: 'scene' } },
+      { type: 'generate', inputAssetId: sketch, prompt: 'x', params: { editMode: 'inpaint' } },
+      { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'x', params: { editMode: 'erase' } },
+      { type: 'generate', inputAssetId: sketch, prompt: 'x', params: { background: 'beach' } },
+    ];
+    for (const body of bad) assert.equal((await postJson(srv, '/api/jobs', body)).status, 400, JSON.stringify(body));
   });
 
   test('edit sends the scaled crop and mask to the inpaint workflow and protects other pixels', async () => {
     const rect = { left: 400, top: 250, width: 200, height: 120 };
     const mask = await json(await upload(srv, 'mask', await maskPng(rect)));
-    const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, params: { strength: 0.45 } });
+    const job = await createJob(srv, {
+      type: 'edit',
+      inputAssetId: sketch,
+      maskAssetId: mask.id,
+      params: { strength: 0.45, editMode: 'inpaint' },
+    });
     const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
     assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
 
     const wf = fake.prompts.at(-1)!.workflow;
+    assert.equal(wf['6']!.class_type, 'InpaintModelConditioning');
     assert.equal(wf['7']!.inputs.denoise, 0.45);
     assert.equal(wf['4']!.inputs.text, '(a satin desk lamp:1.3)', 'the edit request is weighted against the context');
     assert.equal(wf['1']!.inputs.ckpt_name, 'sd-v1-5-inpainting.ckpt');
     assert.equal(wf['3']!.inputs.channel, 'red');
     const img = await sharp(fake.uploads.get(wf['2']!.inputs.image)!).metadata();
     const msk = await sharp(fake.uploads.get(wf['3']!.inputs.image)!).metadata();
-    // 200×120 selection + 48 px context = 296×216, scaled so the long side is 768.
-    assert.deepEqual([img.width, img.height], [768, 560]);
-    assert.deepEqual([msk.width, msk.height], [768, 560]);
+    // 200×120 selection + 48 px context = 296×216, scaled to the pixel count of a 768 × 512 render.
+    assert.deepEqual([img.width, img.height], [736, 536]);
+    assert.deepEqual([msk.width, msk.height], [736, 536]);
 
     const raw = async (url: string) =>
       (await sharp(Buffer.from(await (await srv.fetch(url)).arrayBuffer())).ensureAlpha().raw().toBuffer({ resolveWithObject: true })).data;
@@ -109,6 +175,22 @@ describe('ComfyUI provider against a fake server', () => {
       if (!inside && a.readUInt32BE(p * 4) !== b.readUInt32BE(p * 4)) protectedDiff++;
     }
     assert.equal(protectedDiff, 0);
+  });
+
+  test('edits default to restyle: base model, Canny edges into the lineart ControlNet, latent noise mask', async () => {
+    const mask = await json(await upload(srv, 'mask', await maskPng({ left: 300, top: 200, width: 300, height: 200 })));
+    const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'orange sole' });
+    assert.equal(job.params.editMode, 'restyle');
+    const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
+    assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+    const wf = fake.prompts.at(-1)!.workflow;
+    assert.equal(wf['1']!.inputs.ckpt_name, 'v1-5-pruned-emaonly-fp16.safetensors');
+    assert.equal(wf['13']!.class_type, 'Canny');
+    assert.deepEqual(wf['15']!.inputs.image, ['13', 0]);
+    assert.equal(wf['14']!.inputs.control_net_name, 'control_v11p_sd15_lineart_fp16.safetensors');
+    assert.deepEqual(wf['7']!.inputs.latent_image, ['10', 0]);
+    assert.equal(wf['7']!.inputs.denoise, 1);
+    assert.equal(wf['4']!.inputs.text, '(orange sole:1.3)');
   });
 });
 

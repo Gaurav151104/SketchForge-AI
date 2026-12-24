@@ -9,6 +9,14 @@ export interface JobParams {
   seed: number;
   steps: number;
   strength: number;
+  /** generate: remove faint construction lines before ControlNet. Absent on jobs created before it existed. */
+  cleanup?: boolean;
+  /** generate: 'studio' starts from a white page for a plain background; 'scene' lets the model choose. */
+  background?: 'studio' | 'scene';
+  /** edit: how much of the original fine texture returns inside the selection (0–1). */
+  detail?: number;
+  /** edit: 'restyle' (structure kept, colour/material changed) or 'inpaint' (free repaint). */
+  editMode?: 'restyle' | 'inpaint';
 }
 
 export interface JobError {

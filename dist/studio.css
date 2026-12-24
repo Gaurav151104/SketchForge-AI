@@ -1042,3 +1042,10 @@ dialog p,
 #clean-dialog p,#clean-dialog > label,#gen-prompt-wrap details {margin:12px 0}
 #gen-prompt-wrap summary {cursor:pointer;font-size:14px}
 #gen-prompt-wrap input {width:100%;padding:6px;border:1px solid #bbb;border-radius:6px}
+#gen-prompt-wrap details label {display:block;margin-top:10px}
+#gen-prompt-wrap details .cleanup-toggle {display:flex;align-items:center;gap:8px}
+#gen-prompt-wrap #gen-cleanup {width:18px;height:18px;margin:0}
+#gen-edit-options:not([hidden]) {display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:0 6px}
+#gen-edit-options label:first-child, #gen-prompt-wrap #gen-detail {grid-column:1/-1}
+#gen-prompt-wrap #gen-detail {min-width:0;margin:0;padding:0;height:32px;cursor:pointer}
+#gen-detail-value {cursor:default}

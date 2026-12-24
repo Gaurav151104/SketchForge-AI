@@ -1,0 +1,79 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": { "title": "SD 1.5 checkpoint" },
+    "inputs": { "ckpt_name": "v1-5-pruned-emaonly-fp16.safetensors" }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Sketch (dark lines on white)" },
+    "inputs": { "image": "sketch.png" }
+  },
+  "3": {
+    "class_type": "ImageInvert",
+    "_meta": { "title": "Lineart ControlNet expects light lines on black" },
+    "inputs": { "image": ["2", 0] }
+  },
+  "4": {
+    "class_type": "ControlNetLoader",
+    "_meta": { "title": "Lineart ControlNet" },
+    "inputs": { "control_net_name": "control_v11p_sd15_lineart_fp16.safetensors" }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "_meta": { "title": "Positive prompt" },
+    "inputs": { "text": "", "clip": ["1", 1] }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "_meta": { "title": "Negative prompt" },
+    "inputs": { "text": "", "clip": ["1", 1] }
+  },
+  "7": {
+    "class_type": "ControlNetApplyAdvanced",
+    "_meta": { "title": "Silhouette adherence" },
+    "inputs": {
+      "positive": ["5", 0],
+      "negative": ["6", 0],
+      "control_net": ["4", 0],
+      "image": ["3", 0],
+      "strength": 0.75,
+      "start_percent": 0,
+      "end_percent": 1
+    }
+  },
+  "8": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Studio page: white around the drawing, neutral grey inside it (render size)" },
+    "inputs": { "image": "page.png" }
+  },
+  "12": {
+    "class_type": "VAEEncode",
+    "_meta": { "title": "Start from the page instead of pure noise" },
+    "inputs": { "pixels": ["8", 0], "vae": ["1", 2] }
+  },
+  "9": {
+    "class_type": "KSampler",
+    "_meta": { "title": "Sampler (denoise 0.97 keeps a faint bias toward a plain light background)" },
+    "inputs": {
+      "model": ["1", 0],
+      "positive": ["7", 0],
+      "negative": ["7", 1],
+      "latent_image": ["12", 0],
+      "seed": 0,
+      "steps": 20,
+      "cfg": 7,
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "denoise": 0.97
+    }
+  },
+  "10": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["9", 0], "vae": ["1", 2] }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": { "images": ["10", 0], "filename_prefix": "sketchforge/generate" }
+  }
+}

@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net';
-import { createApp } from './app.ts';
+import { configureServer, createApp } from './app.ts';
 import { loadConfig, type Config } from './config.ts';
 import { createContext, VERSION } from './context.ts';
 import { createLogger } from './lib/logger.ts';
@@ -26,10 +26,7 @@ const server = createApp(ctx).listen(config.PORT, config.HOST, async () => {
     providerDetail: health.detail,
   });
 });
-// Uploads are local and small; SSE streams are long-lived responses, which these limits do not affect.
-server.headersTimeout = 20_000;
-server.requestTimeout = 120_000;
-server.keepAliveTimeout = 5_000;
+configureServer(server);
 server.on('error', (err) => {
   logger.error('Server failed to start', { err: String(err) });
   process.exit(1);

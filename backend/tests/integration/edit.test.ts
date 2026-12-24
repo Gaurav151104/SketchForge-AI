@@ -44,12 +44,28 @@ describe('masked edit jobs', () => {
       const mask = await json(await upload(srv, 'mask', await maskPng(rect)));
       const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, prompt: 'cobalt heel' });
       assert.equal(job.params.strength, 1, 'edits default to full denoise');
+      assert.equal(job.params.detail, 0, 'detail transfer is opt-in');
+      assert.equal(job.params.editMode, 'restyle');
       const { events } = await readSse(srv.url + job.eventsUrl);
       assert.equal(events.at(-1)!.event, 'succeeded', JSON.stringify(events.at(-1)));
       const done = await json(await srv.fetch(`/api/jobs/${job.id}`));
       const { protectedDiff, changedInside } = await verifyEdit(srv, `/api/assets/${sketch}`, done.resultUrl, rect);
       assert.equal(protectedDiff, 0, 'protected pixels are byte-identical');
       assert.ok(changedInside > rect.width * rect.height * 0.5, `selected pixels changed (${changedInside})`);
+    });
+  }
+
+  for (const detail of [0, 1]) {
+    test(`detail ${detail} keeps every protected pixel byte-identical`, async () => {
+      const rect = { left: 480, top: 330, width: 260, height: 150 };
+      const mask = await json(await upload(srv, 'mask', await maskPng(rect)));
+      const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, params: { detail } });
+      const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
+      assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+      assert.equal(done.params.detail, detail);
+      const { protectedDiff, changedInside } = await verifyEdit(srv, `/api/assets/${sketch}`, done.resultUrl, rect);
+      assert.equal(protectedDiff, 0);
+      assert.ok(changedInside > 0);
     });
   }
 

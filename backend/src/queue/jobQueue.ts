@@ -4,6 +4,7 @@ import type { AssetRepository } from '../db/repositories/assets.ts';
 import { TERMINAL, type Job, type JobError, type JobParams, type JobRepository, type JobType } from '../db/repositories/jobs.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
 import type { Logger } from '../lib/logger.ts';
+import { publicMessage } from '../lib/redact.ts';
 import { ProviderError, sleep, type ImageProvider } from '../providers/types.ts';
 import type { EventBroker } from './eventBroker.ts';
 import type { JobRunner } from './runner.ts';
@@ -30,6 +31,13 @@ export interface CreateJobInput {
 }
 
 export const randomSeed = () => randomInt(0, 2 ** 32);
+
+/**
+ * Default share of the original fine texture restored inside an edit (see services/detailTransfer.ts).
+ * Off by default: on real renders the gain was small, and it can ghost the old structure when the
+ * material changes. Jobs can opt in with params.detail.
+ */
+export const DEFAULT_EDIT_DETAIL = 0;
 
 export const resultUrl = (job: Job) => (job.resultAssetId ? `/api/assets/${job.resultAssetId}` : null);
 
@@ -150,6 +158,9 @@ export class JobQueue {
         // Edits run on an inpainting model, which is trained for full denoise: below 1 the selection keeps
         // its old colours, so "make the sole orange" does little. The mask still holds the shape.
         strength: input.params?.strength ?? (input.type === 'edit' ? 1 : 0.75),
+        ...(input.type === 'generate'
+          ? { cleanup: input.params?.cleanup ?? true, background: input.params?.background ?? 'studio' }
+          : { detail: input.params?.detail ?? DEFAULT_EDIT_DETAIL, editMode: input.params?.editMode ?? 'restyle' }),
       },
       inputAssetId: input.inputAssetId,
       maskAssetId: input.maskAssetId ?? null,
@@ -348,9 +359,10 @@ export class JobQueue {
     if (combined.aborted) {
       error = { code: 'JOB_TIMEOUT', message: 'The job took too long and was stopped.', retryable: false };
     } else if (err instanceof ProviderError) {
-      error = { code: err.code, message: err.message, retryable: err.retryable };
+      // Provider text (ComfyUI exceptions) is stored and shown to clients: strip local paths and secrets.
+      error = { code: err.code, message: publicMessage(err.message), retryable: err.retryable };
     } else if (err instanceof AppError) {
-      error = { code: err.code, message: err.message, retryable: false };
+      error = { code: err.code, message: publicMessage(err.message), retryable: false };
     } else {
       this.logger.error('Job failed unexpectedly', { jobId: id, err: String((err as Error)?.stack ?? err) });
       error = { code: 'INTERNAL', message: 'The job failed unexpectedly.', retryable: false };
