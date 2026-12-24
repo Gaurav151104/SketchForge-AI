@@ -957,3 +957,11 @@ footer.wrap {
   #edit-study { border: none; padding-left: 0; }
   .intro .tag { font-size: .64rem; }
 }
+
+footer.wrap { gap: 20px; flex-wrap: wrap; }
+.policies { display: grid; gap: 4px; font-size: .9rem; }
+.policies a { padding: 5px 0; text-decoration: underline; text-underline-offset: 4px; }
+.policies a:hover { text-decoration-color: var(--orange); }
+@media (max-width: 680px) {
+  footer.wrap { flex-direction: column; align-items: flex-start; }
+}
