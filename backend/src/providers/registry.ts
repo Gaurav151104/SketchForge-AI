@@ -21,6 +21,7 @@ export function createProvider(config: Config, logger: Logger): ImageProvider {
         pollErrorToleranceMs: config.COMFYUI_POLL_ERROR_TOLERANCE_MS,
         lostJobGraceMs: config.COMFYUI_LOST_JOB_GRACE_MS,
         freeMemoryAfterJob: config.COMFYUI_FREE_MEMORY_AFTER_JOB,
+        colorGuideDenoise: config.COMFYUI_COLOR_GUIDE_DENOISE,
       });
   }
 }

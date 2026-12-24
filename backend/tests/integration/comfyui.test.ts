@@ -189,8 +189,30 @@ describe('ComfyUI provider against a fake server', () => {
     assert.deepEqual(wf['15']!.inputs.image, ['13', 0]);
     assert.equal(wf['14']!.inputs.control_net_name, 'control_v11p_sd15_lineart_fp16.safetensors');
     assert.deepEqual(wf['7']!.inputs.latent_image, ['10', 0]);
-    assert.equal(wf['7']!.inputs.denoise, 1);
+    assert.equal(job.params.colorGuide, true);
+    // A named colour pre-tints the selection, so the model refines it at reduced denoise.
+    assert.equal(wf['7']!.inputs.denoise, 0.55);
     assert.equal(wf['4']!.inputs.text, '(orange sole:1.3)');
+    const crop = await sharp(fake.uploads.get(wf['2']!.inputs.image)!).raw().toBuffer({ resolveWithObject: true });
+    const centre = ((crop.info.height >> 1) * crop.info.width + (crop.info.width >> 1)) * crop.info.channels;
+    const [r, g, b] = [crop.data[centre]!, crop.data[centre + 1]!, crop.data[centre + 2]!];
+    assert.ok(r > g + 60 && g > b, `selection pre-tinted orange, got ${r},${g},${b}`);
+    // The returned render is pulled to the requested colour inside the selection only.
+    const result = await sharp(Buffer.from(await (await srv.fetch(done.resultUrl)).arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => Array.from(result.data.subarray((y * 1200 + x) * result.info.channels, (y * 1200 + x) * result.info.channels + 3));
+    const [rr = 0, rg = 0, rb = 0] = at(450, 300);
+    assert.ok(rr > rb + 40, `result inside the selection is warm, got ${rr},${rg},${rb}`);
+  });
+
+  test('without a colour in the prompt, or with colorGuide false, the selection is redrawn at full denoise', async () => {
+    const mask = await json(await upload(srv, 'mask', await maskPng({ left: 300, top: 200, width: 300, height: 200 })));
+    for (const body of [{ prompt: 'add a metal buckle' }, { prompt: 'orange sole', params: { colorGuide: false } }]) {
+      const job = await createJob(srv, { type: 'edit', inputAssetId: sketch, maskAssetId: mask.id, ...body });
+      const done = await waitForStatus(srv, job.id, ['succeeded', 'failed']);
+      assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+      assert.equal(fake.prompts.at(-1)!.workflow['7']!.inputs.denoise, 1, JSON.stringify(body));
+    }
+    assert.equal((await postJson(srv, '/api/jobs', { type: 'generate', inputAssetId: sketch, prompt: 'x', params: { colorGuide: true } })).status, 400);
   });
 });
 

@@ -46,6 +46,7 @@ describe('masked edit jobs', () => {
       assert.equal(job.params.strength, 1, 'edits default to full denoise');
       assert.equal(job.params.detail, 0, 'detail transfer is opt-in');
       assert.equal(job.params.editMode, 'restyle');
+      assert.equal(job.params.colorGuide, true);
       const { events } = await readSse(srv.url + job.eventsUrl);
       assert.equal(events.at(-1)!.event, 'succeeded', JSON.stringify(events.at(-1)));
       const done = await json(await srv.fetch(`/api/jobs/${job.id}`));

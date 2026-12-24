@@ -17,6 +17,7 @@ export interface JobParams {
   detail?: number;
   /** edit: 'restyle' (structure kept, colour/material changed) or 'inpaint' (free repaint). */
   editMode?: 'restyle' | 'inpaint';
+  colorGuide?: boolean;
 }
 
 export interface JobError {
