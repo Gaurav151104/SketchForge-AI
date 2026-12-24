@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Privacy Policy — SketchForge AI</title>
+    <link rel="icon" href="assets/mark.svg">
     <link rel="stylesheet" href="base.css">
     <link rel="stylesheet" href="policies.css">
   </head>
@@ -17,7 +18,7 @@
       <h2>Cloud generation and editing</h2>
       <p>When you choose Send to Cloudflare, Studio sends your full canvas and prompt to Cloudflare Workers AI to generate a preview. Even if you select one part, the full image is uploaded. The brush selection stays in your browser and controls where the result is applied. Discarding a preview does not undo the upload.</p>
       <h2>Access and hosting</h2>
-      <p>The preview key is sent to the Worker to check access. Cloudflare processes network information such as your IP address to serve the site. Keep your key private and avoid uploading confidential or personal material.</p>
+      <p>The preview key is sent to the Worker to check access. Cloudflare processes network information such as your IP address to serve the site. To enforce usage limits, the Worker counts cloud requests against a one-way hash of your IP address that changes daily. The address itself is not stored, and the counts are deleted after a day. When cloud generation is open without a key, Cloudflare Turnstile checks that each request comes from a person, using signals from your browser and device. Cloudflare processes these signals under its own privacy policy. Keep your key private and avoid uploading confidential or personal material.</p>
       <h2>Local generation</h2>
       <p>If you run the local version and choose the local backend, your computer receives the image, prompt and any mask. The backend and ComfyUI may keep separate copies.</p>
       <h2>Removing your data</h2>

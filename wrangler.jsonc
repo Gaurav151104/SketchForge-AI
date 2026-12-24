@@ -5,5 +5,18 @@
   // The Worker runs first everywhere so static files get the demo's security headers.
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true },
   "ai": { "binding": "AI" },
+  // SQLite-backed Durable Objects are included in Workers Free.
+  "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Limiter"] }],
+  "vars": {
+    // "on" lets anyone render without the key, within the limits below.
+    "PUBLIC_AI": "off",
+    "LIMIT_PER_MINUTE": "2",
+    "LIMIT_PER_DAY": "8",
+    "LIMIT_GLOBAL_DAY": "60",
+    "LIMIT_OWNER_DAY": "60",
+    // Turnstile widget site key (public). The secret is a Worker secret: TURNSTILE_SECRET.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_cbXkFzs82HUFi"
+  },
   "observability": { "enabled": false }
 }
