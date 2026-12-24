@@ -76,8 +76,22 @@ function limiter(clock) {
 const limits={perMinute:2,perDay:3,globalDay:5,ownerDay:4};
 const ok={async run(){return {image:'/9j/'};}};
 const env=(binding,extra={})=>({PREVIEW_KEY:key,AI:ok,LIMITER:binding,PUBLIC_AI:'on',
-  LIMIT_PER_MINUTE:'2',LIMIT_PER_DAY:'3',LIMIT_GLOBAL_DAY:'5',LIMIT_OWNER_DAY:'4',...extra});
-const ip=a=>({'CF-Connecting-IP':a});
+  LIMIT_PER_MINUTE:'2',LIMIT_PER_DAY:'3',LIMIT_GLOBAL_DAY:'5',LIMIT_OWNER_DAY:'4',
+  TURNSTILE_SITE_KEY:'site-key',TURNSTILE_SECRET:'turnstile-secret',...extra});
+const ip=a=>({'CF-Connecting-IP':a,'X-Turnstile':'good'});
+// Turnstile's siteverify endpoint, answered locally.
+const verified=[];
+const answers={good:{success:true,hostname:'preview.example',action:'render'},
+  elsewhere:{success:true,hostname:'evil.example',action:'render'},
+  login:{success:true,hostname:'preview.example',action:'login'}};
+const realFetch=globalThis.fetch;
+globalThis.fetch=async(url,init)=>{
+  if (!String(url).startsWith('https://challenges.cloudflare.com/turnstile/v0/siteverify')) return realFetch(url,init);
+  const token=init.body.get('response');
+  verified.push({secret:init.body.get('secret'),token,remoteip:init.body.get('remoteip')});
+  if (token==='down') throw Error('network');
+  return Response.json(answers[token] ?? {success:false,'error-codes':['invalid-input-response']});
+};
 
 test('limiter enforces per-minute, per-day, global and owner caps and resets',()=>{
   const clock={now:Date.parse('2026-12-24T10:00:00Z')};
@@ -112,7 +126,7 @@ test('public mode renders without a key within limits and returns 429 with Retry
   const {binding}=limiter(clock);
   const e=env(binding);
   const limitsReply=await worker.fetch(new Request(origin+'/api/limits'),e);
-  assert.deepEqual(await limitsReply.json(),{access:'public',perMinute:2,perDay:3});
+  assert.deepEqual(await limitsReply.json(),{access:'public',perMinute:2,perDay:3,turnstile:'site-key'});
   const first=await worker.fetch(request(null,origin,1200,ip('1.1.1.1')),e);
   assert.equal(first.status,200); assert.equal(first.headers.get('X-Usage-Remaining'),'2');
   assert.equal((await worker.fetch(request(null,origin,1200,ip('1.1.1.1')),e)).status,200);
@@ -201,4 +215,42 @@ test('owner reservations share the global allowance and require the limiter',asy
   assert.equal(last.remaining,0);
   assert.equal(instance.reserve({client:'visitor2',owner:false,limits}).ok,false);
   assert.equal((await worker.fetch(request(),{PREVIEW_KEY:key,AI:ok})).status,503);
+});
+
+test('visitors need a valid Turnstile token for this host and action before a render counts',async()=>{
+  let calls=0;
+  const ai={run(){calls++; return {image:'/9j/'};}};
+  const {binding,instance}=limiter({now:Date.now()});
+  const e=env(binding,{AI:ai});
+  const as=token=>request(null,origin,1200,{'CF-Connecting-IP':'5.5.5.5',...(token?{'X-Turnstile':token}:{})});
+  const missing=await worker.fetch(as(null),e);
+  assert.equal(missing.status,403); assert.match(await missing.text(),/Complete the bot check/);
+  for (const token of ['bad','elsewhere','login','x'.repeat(3000)])
+    assert.equal((await worker.fetch(as(token),e)).status,403,token.slice(0,9));
+  assert.equal((await worker.fetch(as('down'),e)).status,503);
+  assert.equal(calls,0); assert.equal(instance.count('g:'+new Date().toISOString().slice(0,10)),0,'failed checks do not count');
+  verified.length=0;
+  assert.equal((await worker.fetch(as('good'),e)).status,200);
+  assert.deepEqual(verified,[{secret:'turnstile-secret',token:'good',remoteip:'5.5.5.5'}]);
+  assert.equal(calls,1);
+});
+test('public mode is locked without Turnstile, and Studio learns the site key',async()=>{
+  const {binding}=limiter({now:Date.now()});
+  assert.equal((await worker.fetch(request(null,origin,1200,ip('6.6.6.6')),env(binding,{TURNSTILE_SECRET:''}))).status,503);
+  assert.equal((await (await worker.fetch(new Request(origin+'/api/limits'),env(binding))).json()).turnstile,'site-key');
+  assert.equal((await (await worker.fetch(new Request(origin+'/api/limits'),env(binding,{TURNSTILE_SITE_KEY:''}))).json()).turnstile,null);
+  const csp=(await worker.fetch(new Request(origin+'/api/limits'),env(binding))).headers.get('Content-Security-Policy');
+  assert.match(csp,/script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(csp,/frame-src https:\/\/challenges\.cloudflare\.com;/);
+});
+test('the owner skips Turnstile but can test it with a public dry run',async()=>{
+  const {binding}=limiter({now:Date.now()});
+  const e=env(binding,{PUBLIC_AI:'off'});
+  verified.length=0;
+  assert.equal((await worker.fetch(request(key,origin,1200,{'X-Dry-Run':'1'}),e)).status,204);
+  assert.equal(verified.length,0,'the key alone is enough');
+  const test=token=>request(key,origin,1200,{'X-Dry-Run':'1','X-Limit-Test':'public','X-Turnstile':token});
+  assert.equal((await worker.fetch(test('bad'),e)).status,403);
+  assert.equal((await worker.fetch(test('good'),e)).status,204);
+  assert.equal(verified.length,2);
 });
