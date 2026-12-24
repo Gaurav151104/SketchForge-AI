@@ -16,7 +16,7 @@
     "LIMIT_GLOBAL_DAY": "60",
     "LIMIT_OWNER_DAY": "60",
     // Turnstile widget site key (public). The secret is a Worker secret: TURNSTILE_SECRET.
-    "TURNSTILE_SITE_KEY": ""
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_cbXkFzs82HUFi"
   },
   "observability": { "enabled": false }
 }
