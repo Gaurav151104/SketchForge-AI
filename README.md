@@ -108,7 +108,11 @@ flowchart TD
 
 ## Publishing the browser demo
 
-Serve only the contents of `dist/` from a static host. No build command or API key is required. Keep the backend, model weights and job storage off the public host. The local API requires a loopback Studio origin. Visitors to the public site can try browser tools and the offline demo. AI inference requires their own local setup.
+Serve only the contents of `dist/` from a static host. The files are ready to serve without compilation or API keys. Keep the backend, model weights and job storage off the public host. The local API requires a loopback Studio origin. Visitors to the public site can try browser tools and the offline demo. AI inference requires their own local setup.
+
+For Vercel, import the repository root with Node.js 24 and keep the project settings in [vercel.json](vercel.json). The build runs the public file checks and editor tests before publishing only `dist/`. The response headers restrict network requests to the site and local blob URLs. Standalone static hosts need equivalent headers configured separately.
+
+The [verification workflow](.github/workflows/verify.yml) checks pull requests and pushes to the integration and main branches. It runs the public build checks, editor tests, backend type check and backend tests without a GPU. Review these results before promoting a preview.
 
 Before publishing, test the homepage and `studio.html?new` directly. Load the lamp sample, preview a finish, undo it, export a PNG and reload the saved project. Confirm the hosted page makes no calls to a local inference service.
 
