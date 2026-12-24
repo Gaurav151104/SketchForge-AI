@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { createApp } from '../src/app.ts';
+import { configureServer, createApp } from '../src/app.ts';
 import { BACKEND_ROOT, loadConfig } from '../src/config.ts';
 import { createContext, type AppContext, type ContextOptions } from '../src/context.ts';
 
@@ -106,7 +106,7 @@ export async function startTestServer(
     ...env,
   });
   const ctx = await createContext(config, opts);
-  const server = createApp(ctx).listen(0, '127.0.0.1');
+  const server = configureServer(createApp(ctx).listen(0, '127.0.0.1'));
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {

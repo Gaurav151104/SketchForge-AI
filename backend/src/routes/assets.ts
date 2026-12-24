@@ -3,18 +3,20 @@ import multer from 'multer';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { badRequest, notFound } from '../lib/errors.ts';
-import { rateLimit } from '../middleware/security.ts';
+import { concurrencyLimit, rateLimit } from '../middleware/security.ts';
 import { assetView } from '../services/assets.ts';
 
-const uploadFields = z.object({ kind: z.enum(['sketch', 'mask']) });
+const uploadFields = z.object({ kind: z.enum(['sketch', 'mask']) }).strict();
 export const idParam = z.object({ id: z.uuid({ message: 'Invalid id.' }) });
 
 export function assetRoutes(ctx: AppContext): Router {
   const router = Router();
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: ctx.config.MAX_UPLOAD_MB * 1024 * 1024, files: 1, fields: 4, parts: 6, fieldSize: 1024 },
+    limits: { fileSize: Math.floor(ctx.config.MAX_UPLOAD_MB * 1024 * 1024), files: 1, fields: 4, parts: 6, fieldSize: 1024, headerPairs: 20 },
   }).single('file');
+  // Each upload in flight holds its file and, while decoding, about 4 MB of pixels.
+  const uploadSlots = concurrencyLimit(ctx.config.MAX_CONCURRENT_UPLOADS, 'UPLOADS_BUSY', 'Too many uploads at once. Try again in a moment.');
 
   const findAsset = (req: Request) => {
     const { id } = idParam.parse(req.params);
@@ -23,7 +25,7 @@ export function assetRoutes(ctx: AppContext): Router {
     return asset;
   };
 
-  router.post('/assets', rateLimit({ windowMs: 60_000, max: 120 }), async (_req, _res, next) => {
+  router.post('/assets', rateLimit({ windowMs: 60_000, max: 120 }), uploadSlots, async (_req, _res, next) => {
     await ctx.disk.check();
     next();
   }, upload, async (req, res) => {

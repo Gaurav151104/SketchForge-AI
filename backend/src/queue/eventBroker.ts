@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import type { JobEventRepository } from '../db/repositories/jobEvents.ts';
+import { AppError } from '../lib/errors.ts';
 
 /** Writes unless the client already went away. */
 function send(res: Response, text: string): void {
@@ -21,8 +22,13 @@ export class EventBroker {
   private readonly events: JobEventRepository;
   private readonly subscribers = new Map<string, Set<Response>>();
   private readonly heartbeat: NodeJS.Timeout;
+  private readonly maxStreams: number;
+  private readonly maxPerJob: number;
 
-  constructor(events: JobEventRepository, heartbeatMs = 15_000) {
+  constructor(events: JobEventRepository, opts: { heartbeatMs?: number; maxStreams?: number; maxPerJob?: number } = {}) {
+    const heartbeatMs = opts.heartbeatMs ?? 15_000;
+    this.maxStreams = opts.maxStreams ?? 32;
+    this.maxPerJob = opts.maxPerJob ?? 4;
     this.events = events;
     this.heartbeat = setInterval(() => {
       for (const set of this.subscribers.values()) for (const res of set) send(res, ': ping\n\n');
@@ -49,6 +55,11 @@ export class EventBroker {
    * the job already finished. `extra` frames (e.g. queue position) follow the replay.
    */
   open(jobId: string, res: Response, afterSeq: number, finished: boolean, extra: { type: string; data: unknown }[] = []): void {
+    // Each open stream holds a socket. Refuse before writing headers, so the client gets a normal error.
+    if (!finished && (this.subscriberCount() >= this.maxStreams || this.subscriberCount(jobId) >= this.maxPerJob)) {
+      res.setHeader('Retry-After', '5');
+      throw new AppError(429, 'TOO_MANY_STREAMS', 'Too many progress streams are open. Close other tabs or try again shortly.');
+    }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

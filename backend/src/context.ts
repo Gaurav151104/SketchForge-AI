@@ -51,12 +51,12 @@ export async function createContext(config: Config, opts: ContextOptions = {}): 
   const assetRepo = new AssetRepository(db);
   const assets = new AssetService(assetRepo, storage);
   const jobs = new JobRepository(db);
-  const broker = new EventBroker(new JobEventRepository(db));
+  const broker = new EventBroker(new JobEventRepository(db), { maxStreams: config.MAX_SSE_STREAMS, maxPerJob: config.MAX_SSE_STREAMS_PER_JOB });
   const provider = opts.provider ?? createProvider(config, logger);
   const runner = new JobRunner(assets, provider);
   const queue = new JobQueue({ jobs, assets: assetRepo, broker, runner, provider, config, logger });
   const cleanup = new Cleanup(jobs, assets, config, logger);
-  const disk = new DiskGuard(storage, config.MIN_FREE_DISK_MB);
+  const disk = new DiskGuard(storage, config.MIN_FREE_DISK_MB, { quotaMb: config.MAX_STORAGE_MB, storedBytes: () => assets.storedBytes() });
   queue.recover();
   if (opts.autoStart !== false) {
     queue.start();

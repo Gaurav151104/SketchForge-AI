@@ -24,6 +24,21 @@ export interface Rgba {
 
 export const sha256 = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 
+export type ImageFormat = 'png' | 'jpeg' | 'webp';
+
+/**
+ * Identifies PNG, JPEG and WebP from their signatures. Anything else (SVG, TIFF, GIF, HEIF,
+ * PDF, HTML, ...) is refused before it reaches a decoder, so libvips only ever parses these three.
+ */
+export function sniffImage(data: Buffer): ImageFormat | null {
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'jpeg';
+  if (data.length >= 12 && data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+
+const unsupported = () => new AppError(415, 'UNSUPPORTED_IMAGE', 'Upload a PNG, JPEG or WebP image.');
+
 const open = (input: Buffer) => sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' });
 
 /**
@@ -31,13 +46,16 @@ const open = (input: Buffer) => sharp(input, { limitInputPixels: MAX_INPUT_PIXEL
  * so a wrong-sized 32 MP image never costs 128 MB of RAM.
  */
 async function inspect(input: Buffer): Promise<void> {
+  const sniffed = sniffImage(input);
+  if (!sniffed) throw unsupported();
   const meta = await sharp(input, { limitInputPixels: false })
     .metadata()
     .catch(() => {
-      throw new AppError(415, 'UNSUPPORTED_IMAGE', 'Upload a PNG, JPEG or WebP image.');
+      throw unsupported();
     });
-  if (!meta.format || !INPUT_FORMATS.has(meta.format))
-    throw new AppError(415, 'UNSUPPORTED_IMAGE', 'Upload a PNG, JPEG or WebP image.');
+  // The decoder must agree with the signature: a file cannot claim one format and be parsed as another.
+  if (!meta.format || !INPUT_FORMATS.has(meta.format) || meta.format !== sniffed) throw unsupported();
+  if ((meta.pages ?? 1) > 1) throw new AppError(415, 'UNSUPPORTED_IMAGE', 'Animated or multi-page images are not supported.');
   const width = meta.width ?? 0,
     height = meta.height ?? 0;
   if (width * height > MAX_INPUT_PIXELS) throw new AppError(413, 'IMAGE_TOO_LARGE', 'Images must be under 32 megapixels.');
@@ -138,6 +156,7 @@ export async function readMask(png: Buffer): Promise<Uint8Array> {
 
 /** Converts whatever a provider returned into opaque RGBA at the requested size. */
 export async function decodeProviderImage(input: Buffer, width: number, height: number): Promise<Rgba> {
+  if (!sniffImage(input)) throw new AppError(502, 'PROVIDER_BAD_OUTPUT', 'The provider returned something that is not a PNG, JPEG or WebP image.');
   const { data, info } = await open(input)
     .resize(width, height, { fit: 'fill', kernel: 'lanczos3' })
     .flatten({ background: '#ffffff' })

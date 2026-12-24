@@ -161,17 +161,19 @@ The server sends a heartbeat comment every 15 seconds.
 
 | HTTP | Codes |
 | --- | --- |
-| 400 | `VALIDATION_FAILED` (with `details[]`), `INVALID_JSON`, `UPLOAD_INVALID`, `INPUT_INVALID`, `MASK_INVALID`, `MASK_NOT_ALLOWED` |
-| 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` |
+| 400 | `VALIDATION_FAILED` (with `details[]`), `INVALID_JSON`, `UPLOAD_INVALID`, `INPUT_INVALID`, `MASK_INVALID`, `MASK_NOT_ALLOWED`, `BAD_REQUEST` (malformed URL), `REQUEST_ABORTED` |
+| 401 | `UNAUTHORIZED`: only when `API_TOKEN` is set and the request lacks `Authorization: Bearer <token>` |
+| 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` (also for cross-site requests without an allowed `Origin`) |
 | 404 | `NOT_FOUND`, `ROUTE_NOT_FOUND` |
 | 409 | `JOB_FINISHED`, `JOB_ACTIVE`, `JOB_NOT_SUCCEEDED`, `DECISION_FINAL`, `REQUEST_ID_REUSED`, `REQUEST_CANCELED` |
 | 413 | `FILE_TOO_LARGE`, `IMAGE_TOO_LARGE`, `BODY_TOO_LARGE` |
-| 415 | `UNSUPPORTED_IMAGE`, `UNSUPPORTED_MEDIA_TYPE` |
+| 415 | `UNSUPPORTED_IMAGE` (not PNG, JPEG or WebP by its signature, or animated), `UNSUPPORTED_MEDIA_TYPE` (a body that is not JSON, or an upload that is not multipart) |
 | 422 | `CANVAS_SIZE_MISMATCH` (`details: { width, height }`), `MASK_EMPTY`, `IMAGE_DECODE_FAILED`, `UNSUPPORTED_JOB_TYPE` |
 | 410 | `ASSET_FILE_MISSING`: the database knows the asset but its file was deleted from disk |
-| 429 | `QUEUE_FULL` (20 active jobs), `RATE_LIMITED` (with a `Retry-After` header) |
-| 500 | `INTERNAL` |
-| 507 | `INSUFFICIENT_STORAGE` (`details: { freeMb }`): free disk is below `MIN_FREE_DISK_MB`. Returned by uploads, new jobs and retries. |
+| 429 | `QUEUE_FULL` (20 active jobs), `RATE_LIMITED` (with a `Retry-After` header), `TOO_MANY_STREAMS` (progress streams over `MAX_SSE_STREAMS` or `MAX_SSE_STREAMS_PER_JOB`; poll `GET /jobs/:id` instead) |
+| 500 | `INTERNAL` (fixed message; details go to the server log only) |
+| 503 | `UPLOADS_BUSY` (more than `MAX_CONCURRENT_UPLOADS` uploads at once), `REQUEST_TIMEOUT` (no answer within `REQUEST_TIMEOUT_MS`). Both send `Retry-After`; retrying is safe. |
+| 507 | `INSUFFICIENT_STORAGE` (`details: { freeMb }`): free disk is below `MIN_FREE_DISK_MB`. `STORAGE_QUOTA_EXCEEDED` (`details: { storedMb, quotaMb }`): stored images reached `MAX_STORAGE_MB`. Returned by uploads, new jobs and retries. |
 
 **Job errors** (`job.error.code` and the `failed` event):
 
@@ -194,6 +196,9 @@ The **Retry** button can call `POST /jobs/:id/retry` for any finished job, whate
 
 ## 6. Security notes for the UI
 
-- The API trusts only loopback hosts and the configured origins. A page on any other site gets 403, even for simple requests that wouldn't trigger a CORS preflight.
+- The API trusts only loopback hosts and the configured origins. A page on any other site gets 403, even for simple requests that wouldn't trigger a CORS preflight. Requests with a body must be `application/json` (uploads: `multipart/form-data`).
+- Load API images with `fetch` (as the studio does), not `<img src>` pointing at the API: responses carry `Cross-Origin-Resource-Policy: same-origin` and cross-site no-cors requests are refused.
+- Job error messages from ComfyUI have local file paths and credential-like text removed before they are stored or shown.
+- See [SECURITY.md](SECURITY.md) for all controls and the remaining risks.
 - Images leave the browser only to this local backend, and from there only to the local ComfyUI. `status.provider.capabilities.local` is `false` if ComfyUI was configured on another machine. Before the first Generate, tell the user where the images go.
 - Mock results show a **MOCK PREVIEW** badge (generate) or a diagonal hatch (edit), and `job.provider` is `"mock"`. Label them in the UI so nobody mistakes them for real output.
