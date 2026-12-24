@@ -57,6 +57,59 @@ export function maskPixels(mask, overlay = false) {
   return data;
 }
 
+// Box blur of one channel, two passes per axis (close to a Gaussian), in place.
+function soften(values, w, h, r) {
+  const line = new Float32Array(Math.max(w, h));
+  const pass = (count, length, at) => {
+    for (let n = 0; n < count; n++) {
+      for (let i = 0; i < length; i++) line[i] = values[at(n, i)];
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += line[Math.min(length - 1, Math.max(0, i))];
+      for (let i = 0; i < length; i++) {
+        values[at(n, i)] = sum / (2 * r + 1);
+        sum += line[Math.min(length - 1, i + r + 1)] - line[Math.max(0, i - r)];
+      }
+    }
+  };
+  for (let k = 0; k < 2; k++) {
+    pass(h, w, (y, x) => y * w + x);
+    pass(w, h, (x, y) => y * w + x);
+  }
+}
+
+// A whole-image render often shifts the overall tone (a warmer backdrop, a lighter shadow).
+// Composited through a selection, that shift shows as a patch. Measure it just outside the
+// selection, where both images should agree, and remove it from the result near the edge.
+// Large differences there are real content changes and are ignored. Deep inside the
+// selection the result is left as rendered.
+export function blendEdges(source, result, approved, options = {}) {
+  const { width: w, height: h, data } = source;
+  const ring = options.ring ?? 8;
+  const reach = options.reach ?? Math.max(8, Math.round(Math.max(w, h) / 40));
+  const limit = options.limit ?? 48;
+  const outside = feather(invert(approved), w, h, ring);
+  const depth = feather(approved, w, h, reach);
+  const weight = new Float32Array(w * h);
+  const shift = [0, 1, 2].map(() => new Float32Array(w * h));
+  for (let i = 0; i < weight.length; i++) {
+    if (approved[i] || outside[i] === 255 || result.data[4 * i + 3] < 255) continue;
+    const d = [0, 1, 2].map((c) => data[4 * i + c] - result.data[4 * i + c]);
+    if (Math.max(...d.map(Math.abs)) > limit) continue;
+    weight[i] = 1;
+    for (let c = 0; c < 3; c++) shift[c][i] = d[c];
+  }
+  soften(weight, w, h, reach);
+  for (const s of shift) soften(s, w, h, reach);
+  const out = result.data.slice();
+  for (let i = 0; i < weight.length; i++) {
+    if (!approved[i] || weight[i] < 1e-3) continue;
+    const amount = Math.min(1, 2 - (2 * depth[i]) / 255);
+    if (amount <= 0) continue;
+    for (let c = 0; c < 3; c++) out[4 * i + c] = result.data[4 * i + c] + (amount * shift[c][i]) / weight[i];
+  }
+  return { width: w, height: h, data: out };
+}
+
 // Always copy the frozen source first. Never resize, redraw or encode the protected area.
 export function composite(source, result, approved, radius = 0) {
   const { width, height, data } = source;
