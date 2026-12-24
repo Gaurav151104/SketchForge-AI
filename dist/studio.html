@@ -7,14 +7,16 @@
     <link rel="icon" href="assets/mark.svg" />
     <link rel="stylesheet" href="base.css" />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="material-lab.css" />
+    <link rel="stylesheet" href="workspace.css" />
     <script type="module" src="studio.mjs"></script>
   </head>
   <body>
     <header>
       <a class="brand" href="./"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
-      <div class="document"><span id="name">Untitled sketch</span><small id="saved"></small></div>
+      <div class="document"><span id="name">Untitled sketch</span><small id="saved" role="status"></small></div>
       <div class="actions">
-        <button class="bare" id="recent">Recent</button>
+        <button class="bare" id="recent">Projects</button>
         <button id="new" class="bare">New</button>
         <button id="import" class="bare">Import</button>
         <input hidden type="file" accept="image/jpeg,image/png,image/webp" id="image" />
@@ -24,7 +26,7 @@
       </div>
     </header>
     <main>
-      <section class="workspace">
+      <section class="workspace" aria-label="Drawing workspace">
         <div class="toolbar">
           <div class="tools" role="group" aria-label="Tools">
             <button data-tool="pen" title="Pencil (P)" aria-label="Pencil" aria-pressed="true">
@@ -52,8 +54,20 @@
             </button>
             <button data-tool="pick" title="Select similar colors (W)" aria-label="Select similar colors">
               <svg viewBox="0 0 24 24">
+                <path d="m3 18 11-11 3 3L6 21zm8-8 3 3M6 3v5m-2.5-2.5h5M19 13v5m-2.5-2.5h5M19 2v4m-2-2h4" />
+              </svg>
+            </button>
+            <button data-tool="lasso" title="Freehand lasso (L)" aria-label="Freehand lasso">
+              <svg viewBox="0 0 24 24">
+                <ellipse cx="12" cy="10" rx="9" ry="7" />
+                <circle cx="7" cy="16" r="2.5" />
+                <path d="M9 18q2 5 8 2" />
+              </svg>
+            </button>
+            <button data-tool="hand" title="Pan (H or hold Space)" aria-label="Pan">
+              <svg viewBox="0 0 24 24">
                 <path
-                  d="m3 18 11-11 3 3L6 21zm8-8 3 3M6 3v5m-2.5-2.5h5M19 13v5m-2.5-2.5h5M19 2v4m-2-2h4"
+                  d="M6 13V6a1.6 1.6 0 0 1 3.2 0v5V3.8a1.6 1.6 0 0 1 3.2 0V11 5a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v7a7 7 0 0 1-13 4l-3-5q-1-3 3.2-1Z"
                 />
               </svg>
             </button>
@@ -71,18 +85,33 @@
           <div id="board">
             <canvas id="canvas" width="1200" height="800" aria-label="Drawing canvas"></canvas>
             <canvas id="mask" width="1200" height="800" aria-hidden="true"></canvas>
+            <canvas id="stroke" width="1200" height="800" aria-hidden="true"></canvas>
             <div id="guide">
               <h1>Start with <em>a line.</em></h1>
-              <p>Draw a closed outline anywhere on the canvas.</p>
+              <p>Draw a closed outline or import a sketch.</p>
               <button id="sample">Try a lamp outline</button>
             </div>
             <div id="compare" hidden>
               <canvas id="before" width="1200" height="800"></canvas>
+              <canvas id="after" width="1200" height="800"></canvas>
               <div class="divider"></div>
-              <span>Before</span><span>After</span>
+              <span id="left-label">Before</span><span id="right-label">After</span>
               <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
             </div>
           </div>
+        </div>
+        <div class="viewbar">
+          <div class="zoom-controls">
+            <button id="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+            <button id="zoom" title="Actual pixels (1)" aria-label="Reset to 100%">100%</button>
+            <button id="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+            <button id="fit" title="Fit canvas (0)">Fit</button>
+          </div>
+          <span class="dimensions">1200 × 800 px</span>
+          <button id="versions" title="Save, compare or restore versions (V)">
+            Versions <span id="count"></span>
+          </button>
+          <button id="keys" aria-label="Keyboard shortcuts" title="Shortcuts (?)">?</button>
         </div>
         <div class="status">
           <span id="hint" role="status">Draw a closed outline, then choose a material.</span>
@@ -95,21 +124,75 @@
           </button>
         </div>
       </section>
-      <aside>
-        <div class="setting">
+      <aside aria-label="Design properties">
+        <nav class="tabs" aria-label="Inspector">
+          <button data-panel="finish" aria-pressed="true">Finish</button>
+          <button data-panel="selection">Selection</button>
+          <button data-panel="exchange">Exchange</button>
+        </nav>
+        <div class="operations">
+          <button id="inspect" class="pill" disabled aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 16 12-13 6 6-11 12H8Zm6-6 6 6m-5 5h11"/></svg>
+            Clean sketch
+          </button>
+          <button id="generate" class="pill dark" disabled aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg>
+            Generate
+          </button>
+        </div>
+        <section class="setting" id="tool-controls">
           <h3 id="tool">Pencil</h3>
           <label class="line"
             ><span id="size-label">Stroke width</span><output for="size" id="measure">5 px</output></label
           >
           <input type="range" aria-labelledby="size-label" id="size" min="2" max="48" value="5" />
+        </section>
+        <section class="setting panel" id="selection" hidden>
+          <h3>Selection</h3>
           <div class="choices">
             <button id="brush" class="select-mode">Brush select</button>
             <button id="wand" class="select-mode">Color select</button>
+            <button id="loop" class="select-mode">Lasso</button>
           </div>
-          <button id="clear" hidden>Clear selection</button>
-        </div>
-        <div class="setting">
-          <h3>Finish</h3>
+          <div class="choices modes" role="group" aria-label="Selection operation">
+            <button data-mode="replace" class="select-mode">Replace</button>
+            <button data-mode="add" class="select-mode">+ Add</button>
+            <button data-mode="subtract" class="select-mode">− Subtract</button>
+          </div>
+          <label class="line" for="feather">Feather inside <output id="radius">0 px</output></label>
+          <input id="feather" type="range" min="0" max="32" value="0" />
+          <div class="line">
+            <button id="invert">Invert mask</button>
+            <button id="clear">Clear selection</button>
+          </div>
+          <h3>Components</h3>
+          <button id="save-part" class="wide">Save selection</button>
+          <div id="parts"></div>
+          <p>Blue marks the selection. Mask PNGs use white for edits and black for protected pixels.</p>
+          <button id="mask-png" class="wide">Export B&amp;W mask</button>
+        </section>
+        <section class="setting panel" id="exchange" hidden>
+          <h3>Image exchange</h3>
+          <a class="wide" href="sketch-inspector.html" target="_blank" rel="noopener">Open Sketch Inspector ↗</a>
+          <p>For automatic framing, open the standalone inspector. Clean sketch keeps the current framing.</p>
+          <p>
+            1200 × 800 px · PNG<br />Export the canvas and mask separately. Keep the same canvas and selection
+            until import.
+          </p>
+          <button id="base-png" class="wide">Export current image</button>
+          <button id="exchange-mask" class="wide">Export B&amp;W mask</button>
+          <button id="import-result" class="pill dark">Import result</button>
+          <input id="result" type="file" hidden accept="image/png,image/jpeg,image/webp" />
+          <p>
+            Only the current selection changes. Import a result at exactly 1200 × 800 pixels. To replace the
+            whole image, invert an empty mask.
+          </p>
+          <h3>Source</h3>
+          <button id="original-png" class="wide">Export original canvas</button>
+          <button id="upload-file" class="wide" hidden>Download untouched upload</button>
+        </section>
+        <section class="setting panel" id="finish">
+          <h3>Surface finish</h3>
           <div class="finishes">
             <button data-material="satin" aria-pressed="true"><i></i>Satin</button>
             <button data-material="metal"><i></i>Metal</button>
@@ -118,17 +201,12 @@
           </div>
           <div class="line"><span>Color</span><label class="hex" for="custom">#FA541F</label></div>
           <div class="swatches">
-            <input
-              type="color"
-              id="custom"
-              value="#fa541f"
-              title="Custom color"
-              aria-label="Custom color"
-            />
+            <input type="color" id="custom" value="#fa541f" title="Custom color" aria-label="Custom color" />
           </div>
+          <button id="open-lab" aria-haspopup="dialog" disabled>Material Lab</button>
           <button id="apply" class="pill orange" disabled>Render sketch</button>
           <p id="info">Local AI shading works best on simple, closed shapes.</p>
-        </div>
+        </section>
         <div class="setting studies">
           <h3>Example designs</h3>
           <div id="examples"></div>
@@ -136,13 +214,145 @@
         </div>
       </aside>
     </main>
+    <dialog id="clean-dialog" aria-labelledby="clean-title">
+      <h3 id="clean-title">Clean sketch</h3>
+      <p>Compare your original on the left with black and white line art on the right. Applying clears the active selection and keeps saved masks.</p>
+      <canvas id="clean-preview" width="1200" height="800" aria-label="Original on left, cleaned strokes on right"></canvas>
+      <label>Compare original and cleanup <input type="range" id="clean-split" min="0" max="100"></label>
+      <div>
+        <label>Threshold <input type="range" id="clean-offset" min="1" max="45"></label>
+        <label><input type="checkbox" id="clean-noise"> Remove specks</label>
+        <label><input type="checkbox" id="clean-repair"> Bridge small gaps</label>
+        <label><input type="checkbox" id="clean-markers"> Mark open ends</label>
+      </div>
+      <p id="clean-status" role="status"></p>
+      <div><button id="clean-cancel" class="pill">Cancel</button>
+        <button id="clean-apply" class="pill orange" disabled>Apply cleanup</button></div>
+    </dialog>
+    <dialog id="gen-dialog" aria-labelledby="gen-title">
+      <div class="gen-row">
+        <h3 id="gen-title">Generate</h3>
+        <button id="gen-close" aria-label="Close generation">×</button>
+      </div>
+      <div class="gen-layout">
+        <div>
+          <canvas id="gen-image" width="1200" height="800" aria-label="Generation preview"></canvas>
+          <div class="gen-row"><span id="gen-scope"></span><button id="gen-before" hidden>Show original</button></div>
+        </div>
+        <div class="gen-tools">
+          <strong id="gen-source"></strong>
+          <label for="gen-mode">Generation mode</label>
+          <select id="gen-mode">
+            <option value="demo">Offline demo</option>
+            <option value="server">Local backend</option>
+          </select>
+          <fieldset id="gen-settings">
+            <label id="gen-color-wrap">Preview colour<input id="gen-color" type="color" value="#355bbf"></label>
+            <div id="gen-prompt-wrap" hidden><label>Prompt<textarea id="gen-prompt" maxlength="1000" rows="5"></textarea></label>
+              <details><summary>Advanced Settings</summary>
+                <div id="gen-sketch-options">
+                  <label class="cleanup-toggle"><input id="gen-cleanup" type="checkbox" checked> Sketch cleanup</label>
+                  <label>Background
+                    <select id="gen-background">
+                      <option value="studio">Studio</option>
+                      <option value="scene">Scene</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="gen-edit-options" hidden>
+                  <label>Editing mode
+                    <select id="gen-edit-mode">
+                      <option value="restyle">Restyle</option>
+                      <option value="inpaint">Inpaint</option>
+                    </select>
+                  </label>
+                  <label for="gen-detail">Detail preservation</label>
+                  <output id="gen-detail-value" for="gen-detail">0%</output>
+                  <input id="gen-detail" type="range" min="0" max="1" step="0.01" value="0">
+                </div>
+                <label>Seed<input id="gen-seed" type="number" min="0" max="4294967295" placeholder="Random"></label>
+                <label>Steps<input id="gen-steps" type="number" min="1" max="50" placeholder="20"></label>
+                <label>Strength<input id="gen-strength" type="number" min="0" max="1" step="any" placeholder="0.75"></label>
+              </details>
+            </div>
+          </fieldset>
+          <div id="gen-state" role="status"></div>
+          <button class="pill orange" id="gen-start">Preview demo</button>
+          <button class="pill dark" id="gen-cancel" hidden>Cancel</button>
+          <button class="pill dark" id="gen-accept" hidden>Accept result</button>
+          <button id="gen-discard" hidden>Discard</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="timeline" aria-labelledby="timeline-title">
+      <form method="dialog">
+        <h3 id="timeline-title">Design versions</h3>
+        <button class="bare" aria-label="Close">×</button>
+      </form>
+      <p>Restoring keeps the other versions. Save a new branch after editing.</p>
+      <button id="snapshot" class="wide">+ Save current version</button>
+      <div id="version-list"></div>
+      <div class="pair">
+        <label>Left<select id="left"></select></label>
+        <label>Right<select id="right"></select></label>
+      </div>
+      <button id="compare-pair" class="pill dark">Compare versions</button>
+    </dialog>
+    <dialog id="naming" aria-labelledby="name-title">
+      <form>
+        <h3 id="name-title"></h3>
+        <input id="part-name" aria-label="Name" maxlength="42" required autocomplete="off" />
+        <div class="line">
+          <button type="button" id="cancel-name" class="bare">Cancel</button>
+          <button class="pill dark">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="shortcuts" aria-labelledby="shortcuts-title">
+      <form method="dialog">
+        <h3 id="shortcuts-title">Shortcuts</h3>
+        <button class="bare" aria-label="Close">×</button>
+      </form>
+      <p>
+        P · Pencil &nbsp; O · Ellipse &nbsp; R · Rectangle &nbsp; E · Eraser<br />
+        L · Lasso &nbsp; W · Color select &nbsp; B · Brush select<br />
+        Shift · Add &nbsp; Alt · Subtract &nbsp; [ ] · Size<br />
+        I · Invert &nbsp; Esc · Clear selection or exit comparison<br />
+        H · Hand &nbsp; Space + drag · Pan &nbsp; + / − · Zoom<br />
+        0 · Fit &nbsp; 1 · 100% &nbsp; V · Versions<br />
+        Ctrl / ⌘ Z · Undo &nbsp; Ctrl / ⌘ Shift Z · Redo
+      </p>
+      <p>Touch with two fingers to move and pinch to zoom.</p>
+    </dialog>
     <dialog id="drafts" aria-labelledby="recent-title">
       <form method="dialog">
-        <h3 id="recent-title">Recent designs</h3>
+        <h3 id="recent-title">Projects</h3>
         <button aria-label="Close" class="bare">×</button>
       </form>
-      <p>The last five designs are saved in this browser. Export a PNG to keep a copy.</p>
-      <div id="list"></div>
+      <div id="project-controls">
+        <section class="project-tools" aria-label="Project transfer">
+          <div><small>Open project</small><strong id="current-project"></strong></div>
+          <button id="backup" class="pill dark">Back up</button>
+          <button id="retry" class="pill orange" hidden>Retry save</button>
+        </section>
+        <div class="project-filter">
+          <input
+            type="search"
+            id="search-projects"
+            aria-label="Search projects"
+            placeholder="Search projects"
+          />
+          <button id="restore" class="bare">Restore file</button>
+          <input id="project-file" type="file" accept=".sketchforge" hidden />
+        </div>
+        <p id="project-status" role="status"></p>
+        <div id="list"></div>
+      </div>
+      <p id="usage"></p>
+      <p class="project-note">
+        Projects stay in this browser. Backups include the original upload. Restoring creates a separate
+        project.
+      </p>
     </dialog>
   </body>
 </html>

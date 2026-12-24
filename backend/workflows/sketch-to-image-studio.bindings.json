@@ -1,0 +1,15 @@
+{
+  "output": "11",
+  "inputs": {
+    "checkpoint": ["1", "ckpt_name"],
+    "image": ["2", "image"],
+    "page": ["8", "image"],
+    "controlnet": ["4", "control_net_name"],
+    "prompt": ["5", "text"],
+    "negativePrompt": ["6", "text"],
+    "strength": ["7", "strength"],
+    "seed": ["9", "seed"],
+    "steps": ["9", "steps"],
+    "cfg": ["9", "cfg"]
+  }
+}

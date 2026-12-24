@@ -19,7 +19,7 @@
     <header class="topbar">
       <div class="wrap">
         <a class="brand" href="#home"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
-        <nav id="menu">
+        <nav id="menu" aria-label="Main navigation">
           <a href="#home" aria-current="page">Home</a><a href="#process">How it works</a
           ><a href="#gallery">Gallery</a>
         </nav>
@@ -38,13 +38,12 @@
       <section id="home" class="wrap">
         <div class="hero">
           <div class="intro">
-            <div class="tag">AI product design studio</div>
+            <div class="tag">Product design studio</div>
             <h1>
               Sketch it.<br /><em>Forge it<span>.</span></em>
             </h1>
             <p>
-              Turn rough sketches into product concepts. Explore materials, change colors, and refine
-              every detail.
+              Take a sketch from first line to final finish. Try materials, tune colors and refine one detail at a time.
             </p>
             <div class="cta">
               <a class="pill orange" href="studio.html?new=1"
@@ -103,7 +102,10 @@
                 max="100"
               />
             </div>
-            <div class="thumbs" aria-label="Choose a design"></div>
+            <div class="study-picker">
+              <div class="thumbs" role="group" aria-label="Choose a design"></div>
+              <a id="edit-study" href="studio.html?study=0">Edit Aero Runner</a>
+            </div>
           </div>
         </div>
         <div class="baseline">
@@ -187,8 +189,12 @@
       </section>
     </main>
     <footer class="wrap">
-      <a class="brand" href="#home"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a
-      ><a href="studio.html" class="pill dark">Open studio</a>
+      <a class="brand" href="#home"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
+      <nav class="policies" aria-label="Policies">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms and Conditions</a>
+      </nav>
+      <a href="studio.html" class="pill dark">Open studio</a>
     </footer>
   </body>
 </html>

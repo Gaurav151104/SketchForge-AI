@@ -1,0 +1,16 @@
+node_modules/
+.npm-cache/
+.env
+.env.*
+!.env.example
+
+# Runtime data: user uploads, generated images and the job database
+data/
+storage/
+*.db
+*.db-shm
+*.db-wal
+
+# Test scratch space
+.test-tmp/
+*.log

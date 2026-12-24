@@ -1,431 +1,359 @@
+import { cleanupPanel } from './cleanup.mjs';
+import { generatePanel } from './generation-panel.mjs';
 import { designs } from './catalog.mjs';
-import { pickArea } from './engine.mjs';
-import { saveDraft, loadDrafts } from './drafts.mjs';
+import { Autosave, storageMessage } from './drafts.mjs';
+import { lastProject, remember, projectLibrary } from './projects.mjs';
+import { canvas, w, h, display, preview, drawing, emptyMask, blank, lamp, study } from './canvas.mjs';
+import { invert, feather } from './selection.mjs';
+import { viewport } from './viewport.mjs';
+import { openLab } from './material-lab.mjs';
+import { enclosed } from './engine.mjs';
+import { History } from './history.mjs';
+import { render } from './rendering.mjs';
+import { applyResult, readImage, exportPNG, download } from './exchange.mjs';
+import { hydrate, checkpoint, entries, pixels, populate, stillEmpty } from './versions.mjs';
+import { createInspector } from './inspector.mjs';
 
 const $ = (q) => document.querySelector(q);
-const all = (q) => document.querySelectorAll(q);
-const canvas = $('#canvas'),
-  overlay = $('#mask');
-const ctx = canvas.getContext('2d', { willReadFrequently: true });
-const mask = overlay.getContext('2d', { willReadFrequently: true });
-const w = canvas.width,
-  h = canvas.height;
-const selectionColor = '#1badd2';
-const undo = [],
-  redo = [];
-let doc,
-  tool = 'pen',
-  material = 'satin',
-  busy = false,
-  selected = false,
-  gesture = null;
-const sizes = { pen: 5, box: 5, ellipse: 5, erase: 36, mask: 54, pick: 48 };
-const labels = {
-  pen: 'Pencil',
-  box: 'Rounded rectangle',
-  ellipse: 'Ellipse',
-  erase: 'Eraser',
-  mask: 'Selection brush',
-  pick: 'Color selection',
-};
 const hint = (text) => ($('#hint').textContent = text);
-const current = () => ctx.getImageData(0, 0, w, h);
-const maskPixels = () => mask.getImageData(0, 0, w, h);
-const selectionTool = () => tool === 'mask' || tool === 'pick';
+let doc,
+  writer,
+  stack,
+  busy = false,
+  selected = false;
+const inspector = createInspector({ active: () => draw.active(), stopCompare, update, hint });
+const { selecting, setTool, chooseColor, chooseFinish } = inspector;
 
-function resetPaper() {
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, w, h);
-}
 function update() {
   $('#name').textContent = doc.name;
-  $('#guide').hidden = !doc.empty;
-  $('#clear').hidden = !selected;
-  $('#undo').disabled = !undo.length && !selected;
-  $('#redo').disabled = !redo.length;
-  $('#toggle').disabled = !doc.before;
-  $('#export').disabled = doc.empty;
-  $('#apply').disabled = busy || doc.empty || (!selected && (selectionTool() || doc.photo));
+  $('#guide').hidden = !doc.empty || !$('#compare').hidden;
+  $('#clear').disabled = !selected;
+  $('#undo').disabled = !stack.past.length;
+  $('#redo').disabled = !stack.future.length;
+  $('#toggle').disabled = !doc.before && $('#compare').hidden;
+  $('#export').disabled = $('#base-png').disabled = doc.empty;
+  $('#snapshot').disabled = doc.empty;
+  $('#original-png').disabled = !doc.original;
+  $('#upload-file').hidden = !doc.upload;
+  $('#count').textContent = doc.versions.length || '';
+  for (const id of ['save-part', 'mask-png', 'import-result', 'exchange-mask'])
+    $('#' + id).disabled = !selected;
+  $('#invert').disabled = doc.empty;
+  $('#apply').disabled = busy || doc.empty || (!selected && (selecting() || doc.photo));
+  $('#inspect').disabled = $('#generate').disabled = busy || doc.empty;
+  $('#open-lab').disabled = $('#apply').disabled;
   $('#apply').textContent = busy
     ? 'Working…'
     : selected
       ? 'Apply finish'
-      : selectionTool() || doc.photo
+      : selecting() || doc.photo
         ? 'Select an area'
         : 'Render sketch';
   $('#info').textContent = selected
-    ? 'The blue overlay marks the only area that will change.'
+    ? 'Only the blue area will change.'
     : doc.photo
-      ? 'Click a color on the design or use Brush select to isolate a detail.'
+      ? 'Use Selection to isolate a detail.'
       : 'Local AI shading works best on simple, closed shapes.';
-  $('#brush').setAttribute('aria-pressed', tool === 'mask');
-  $('#wand').setAttribute('aria-pressed', tool === 'pick');
-  for (const button of all('[data-tool]'))
-    button.setAttribute('aria-pressed', button.dataset.tool === tool);
+  inspector.sync();
+  $('#feather').value = doc.feather;
+  $('#radius').textContent = doc.feather + ' px';
 }
+
+function savedStatus(text, error) {
+  $('#saved').toggleAttribute('data-error', Boolean(error));
+  $('#recent').toggleAttribute('data-error', Boolean(error));
+  $('#saved').textContent = text;
+  if (error) hint(storageMessage(error));
+  else if (!writer.writing && doc.id) remember(doc.id);
+}
+
 function save() {
-  if (doc.empty) {
-    $('#saved').textContent = '';
-    return;
-  }
+  if (doc.empty && !doc.id) return;
   doc = { ...doc, id: doc.id || crypto.randomUUID(), saved: Date.now() };
-  const entry = doc;
-  $('#saved').textContent = 'Saving…';
-  saveDraft(entry)
-    .then(() => {
-      if (entry === doc) $('#saved').textContent = 'Saved on this device';
-    })
-    .catch(() => {
-      $('#saved').textContent = 'Export to keep this draft';
-    });
+  writer.submit(doc);
 }
+
+window.addEventListener('beforeunload', (event) => {
+  if (writer?.writing || writer?.error) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+
+async function canSwitch() {
+  await writer.idle;
+  return (
+    !writer.error ||
+    confirm('This project has unsaved changes. Discard them? Cancel to back up or retry in Projects.')
+  );
+}
+
 function stopCompare() {
   $('#compare').hidden = true;
   $('#toggle').setAttribute('aria-pressed', 'false');
-  overlay.hidden = false;
+  $('#mask').hidden = false;
+  $('#guide').hidden = !doc.empty;
 }
-function clearSelection() {
-  mask.clearRect(0, 0, w, h);
-  selected = false;
-}
-function display(state) {
-  doc = state;
-  ctx.putImageData(doc.image, 0, 0);
+
+function paint() {
   stopCompare();
-  clearSelection();
+  display(doc.image);
+  selected = doc.mask.some(Boolean);
+  preview(doc.mask, doc.feather);
   update();
 }
-function commit(next) {
-  undo.push(doc);
-  if (undo.length > 12) undo.shift();
-  redo.length = 0;
-  display(next);
+
+function commit(changes) {
+  const next = { ...doc, ...changes };
+  if (changes.image && changes.image !== doc.image) {
+    next.before = doc.empty ? null : doc.image;
+  }
+  stack.record(doc, next);
+  doc = next;
+  paint();
   save();
+  if (changes.mask)
+    hint(selected ? 'Selection ready. Refine it or choose Finish or Exchange.' : 'Selection cleared.');
 }
-function historyStep(from, to) {
-  if (busy || gesture) return;
-  if (selected) {
-    clearSelection();
-    update();
-    hint('Selection cleared.');
-    return;
-  }
-  if (!from.length) return;
-  to.push(doc);
-  display(from.pop());
-  if (doc.photo && !selectionTool()) setTool('pick');
-  else if (!doc.photo && selectionTool()) setTool('pen');
+
+function step(redo) {
+  if (busy || draw.active()) return;
+  const next = stack.step(doc, redo);
+  if (next === doc) return;
+  if (next.image !== doc.image) next.before = doc.image;
+  doc = next;
+  paint();
   save();
-  hint(from === undo ? 'Change undone.' : 'Change restored.');
+  hint(redo ? 'Change restored.' : 'Change undone.');
 }
-$('#undo').onclick = () => historyStep(undo, redo);
-$('#redo').onclick = () => historyStep(redo, undo);
+$('#undo').onclick = () => step(false);
+$('#redo').onclick = () => step(true);
 
-function setTool(mode) {
-  if (gesture || busy) return;
-  stopCompare();
-  tool = mode;
-  if (!selectionTool()) clearSelection();
-  $('#tool').textContent = labels[mode];
-  $('#size-label').textContent =
-    mode === 'pick'
-      ? 'Color tolerance'
-      : mode === 'mask' || mode === 'erase'
-        ? 'Brush size'
-        : 'Stroke width';
-  const size = $('#size');
-  size.max = mode === 'pick' ? 110 : mode === 'mask' || mode === 'erase' ? 200 : 48;
-  size.value = sizes[mode];
-  size.oninput();
-  hint(
-    {
-      pen: 'Draw a closed outline, then choose a finish.',
-      box: 'Drag to draw a rounded rectangle.',
-      ellipse: 'Drag to draw an oval.',
-      erase: 'Drag to erase part of your drawing.',
-      mask: 'Brush over the part you want to change.',
-      pick: 'Click a color to select it. Adjust tolerance and click again to refine.',
-    }[tool],
-  );
+async function run(action) {
+  if (busy || draw.active()) return;
+  busy = true;
   update();
-}
-$('#size').oninput = () => {
-  sizes[tool] = Number($('#size').value);
-  $('#measure').value = sizes[tool] + (tool === 'pick' ? '' : ' px');
-};
-for (const b of all('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
-$('#brush').onclick = () => setTool('mask');
-$('#wand').onclick = () => setTool('pick');
-$('#clear').onclick = () => {
-  clearSelection();
-  setTool(tool);
-};
-
-function chooseFinish(type) {
-  material = type;
-  for (const b of all('[data-material]')) b.setAttribute('aria-pressed', b.dataset.material === material);
-}
-for (const b of all('[data-material]')) b.onclick = () => chooseFinish(b.dataset.material);
-const custom = $('#custom');
-function chooseColor(hex) {
-  custom.value = hex;
-  $('.hex').textContent = hex.toUpperCase();
-  let found = false;
-  for (const b of all('[data-color]')) {
-    const pressed = b.dataset.color === hex;
-    b.setAttribute('aria-pressed', pressed);
-    found ||= pressed;
-  }
-  custom.classList.toggle('active', !found);
-}
-for (const [color, label] of [
-  ['#fa541f', 'Orange'],
-  ['#2e3033', 'Graphite'],
-  ['#bcb7ab', 'Stone'],
-  ['#375dcc', 'Cobalt'],
-  ['#3e887d', 'Teal'],
-  ['#c59acd', 'Lilac'],
-]) {
-  const b = document.createElement('button');
-  b.dataset.color = color;
-  b.title = label;
-  b.style.background = color;
-  b.setAttribute('aria-label', label);
-  b.onclick = () => chooseColor(color);
-  custom.before(b);
-}
-chooseColor(custom.value);
-custom.oninput = () => chooseColor(custom.value);
-
-function point(e) {
-  const rect = canvas.getBoundingClientRect();
-  return [
-    Math.max(0, Math.min(w - 1, ((e.clientX - rect.left) * w) / rect.width)),
-    Math.max(0, Math.min(h - 1, ((e.clientY - rect.top) * h) / rect.height)),
-  ];
-}
-function brush(e) {
-  const g = tool === 'mask' ? mask : ctx;
-  const [x, y] = point(e),
-    [sx, sy] = gesture.start;
-  const dx = Math.abs(x - sx),
-    dy = Math.abs(y - sy);
-  g.lineCap = g.lineJoin = 'round';
-  g.lineWidth = sizes[tool];
-  g.strokeStyle = tool === 'erase' ? '#fff' : tool === 'mask' ? selectionColor : '#22221f';
-  g.beginPath();
-  if (tool === 'ellipse' || tool === 'box') {
-    g.putImageData(doc.image, 0, 0);
-    if (dx < 2 || dy < 2) return;
-    if (tool === 'ellipse') g.ellipse((sx + x) / 2, (sy + y) / 2, dx / 2, dy / 2, 0, 0, Math.PI * 2);
-    else g.roundRect(Math.min(x, sx), Math.min(y, sy), dx, dy, Math.min(dx, dy) * 0.16);
-  } else {
-    g.moveTo(...gesture.last);
-    g.lineTo(x + 0.01, y + 0.01);
-  }
-  g.stroke();
-  gesture.last = [x, y];
-  gesture.drew = true;
-}
-function selectPoint([x, y]) {
-  const region = pickArea(doc.image.data, w, h, Math.floor(x), Math.floor(y), sizes.pick);
-  const layer = mask.createImageData(w, h);
-  for (let i = 0; i < region.length; i++) {
-    if (!region[i]) continue;
-    const offset = i * 4;
-    layer.data[offset] = 27;
-    layer.data[offset + 1] = 173;
-    layer.data[offset + 2] = 210;
-    layer.data[offset + 3] = 255;
-  }
-  mask.putImageData(layer, 0, 0);
-  selected = true;
-  update();
-  hint('Color selected. Click again to replace, or brush to add.');
-}
-canvas.onpointerdown = (e) => {
-  if (gesture || busy || e.button !== 0) return;
-  const start = point(e);
-  if (tool === 'pick') {
-    if (!doc.empty) selectPoint(start);
-    else hint('Draw or import something first.');
-    return;
-  }
-  if ((tool === 'mask' || tool === 'erase') && doc.empty) {
-    hint('Draw or import something first.');
-    return;
-  }
-  $('#guide').hidden = true;
-  canvas.setPointerCapture(e.pointerId);
-  gesture = { id: e.pointerId, start, last: start, drew: false };
-  brush(e);
-};
-canvas.onpointermove = (e) => {
-  if (gesture?.id === e.pointerId) brush(e);
-};
-function end(e) {
-  if (gesture?.id !== e.pointerId) return;
-  if (e.type === 'pointerup') brush(e);
-  const drew = gesture.drew;
-  gesture = null;
-  if (!drew) {
+  $('main').inert = $('.actions').inert = true;
+  try {
+    await action();
+  } catch (error) {
+    paint();
+    hint(error.message || 'Unable to complete the operation.');
+  } finally {
+    busy = false;
+    $('main').inert = $('.actions').inert = false;
     update();
-    return;
-  }
-  if (tool === 'mask') {
-    selected = true;
-    update();
-    hint('Area selected. Brush to add more or apply the finish.');
-  } else {
-    const image = current();
-    const empty = tool === 'erase' && !image.data.some((v) => v < 252);
-    commit({ ...doc, image, empty, before: doc.empty ? null : doc.image });
   }
 }
-canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = end;
 
-function lock(value) {
-  busy = value;
-  $('main').inert = busy;
-  $('.actions').inert = busy;
-  update();
-}
-$('#apply').onclick = () => {
-  if (busy || gesture || doc.empty) return;
-  stopCompare();
-  lock(true);
-  hint('Applying the finish on this device…');
-  const color = custom.value
-    .slice(1)
-    .match(/../g)
-    .map((c) => parseInt(c, 16));
-  let region = null;
-  if (selected) {
-    const data = maskPixels().data;
-    region = new Uint8Array(w * h);
-    for (let i = 0; i < region.length; i++) region[i] = data[i * 4 + 3];
-  }
-  const worker = new Worker(new URL('render-worker.mjs', import.meta.url), { type: 'module' });
-  const done = () => {
-    worker.terminate();
-    lock(false);
-  };
-  worker.onerror = () => {
-    done();
-    hint('The renderer could not start. Reload and try again.');
-  };
-  worker.onmessage = ({ data: { error, pixels } }) => {
-    done();
-    if (error) {
-      hint(error);
-      return;
-    }
-    commit({ ...doc, image: new ImageData(pixels, w, h), before: doc.image });
-    if (!region) {
+$('#clear').onclick = () => commit({ mask: emptyMask() });
+$('#invert').onclick = () => commit({ mask: invert(doc.mask) });
+$('#feather').oninput = (e) => {
+  $('#radius').textContent = e.target.value + ' px';
+  preview(doc.mask, +e.target.value);
+};
+$('#feather').onchange = (e) => commit({ feather: +e.target.value });
+
+const draw = drawing(() => ({ doc, ...inspector.settings() }), commit);
+const view = viewport($('.board-frame'), $('#board'), canvas, draw);
+
+$('#apply').onclick = () =>
+  run(async () => {
+    hint('Applying the finish on this device…');
+    const { material, color } = inspector.finish();
+    const mask = selected ? feather(doc.mask, w, h, doc.feather) : null;
+    const image = await render(doc.image, mask, material, color);
+    commit({ original: doc.original ?? doc.image, image, mask: emptyMask() });
+    if (!mask) {
       chooseFinish('tint');
       setTool('pick');
     }
-    hint('Finish applied. Compare the result or select another detail.');
-  };
-  worker.postMessage({ data: doc.image.data, w, h, mask: region, material, color });
-};
-$('#toggle').onclick = () => {
-  if (!$('#compare').hidden) {
-    stopCompare();
-    return;
-  }
-  $('#before').getContext('2d').putImageData(doc.before, 0, 0);
-  overlay.hidden = true;
-  $('#toggle').setAttribute('aria-pressed', 'true');
-  $('#compare').hidden = false;
-  const range = $('#compare input');
-  range.value = 50;
-  range.oninput();
-};
-$('#compare input').oninput = (e) => {
-  $('#compare').style.setProperty('--x', $('#compare input').value + '%');
-};
-$('#export').onclick = () => {
-  canvas.toBlob((blob) => {
-    if (!blob) {
-      hint('Could not export this canvas.');
-      return;
-    }
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    hint('Exported the current artwork at 1200 × 800.');
-  }, 'image/png');
-};
-function blank() {
-  resetPaper();
-  commit({ image: current(), empty: true, photo: false, name: 'Untitled sketch', before: null });
+    hint('Finish applied. Compare or select another detail.');
+  });
+
+$('#inspect').onclick = () => run(async () => {
+  if (doc.empty) return;
+  stopCompare();
+  const image = await cleanupPanel(doc.image);
+  if (!image) return;
+  const base = await checkpoint(doc, 'Before cleanup');
+  const next = await checkpoint({ ...base, image, empty: false }, 'Cleaned sketch');
+  commit({ ...next, mask: emptyMask() });
   setTool('pen');
-  chooseFinish('satin');
-}
-$('#new').onclick = blank;
-$('#sample').onclick = () => {
-  resetPaper();
-  ctx.strokeStyle = '#22221f';
-  ctx.lineWidth = 5;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.stroke(
-    new Path2D(
-      'M 570 420 L 565 650 L 637 650 L 631 420 M 306 400 C 306 0 894 0 894 400 Q 894 420 874 420 L 326 420 Q 306 420 306 400 Z M 425 730 Q 390 730 405 705 Q 434 650 510 650 L 690 650 Q 766 650 795 705 Q 810 730 775 730 Z',
-    ),
-  );
-  commit({ image: current(), empty: false, photo: false, name: 'Dome lamp', before: null });
-  setTool('pen');
-  chooseFinish('satin');
-  hint('Try Render sketch, then select a single part to recolor.');
+  hint('Sketch cleaned. Compare or undo to review the changes.');
+});
+
+$('#generate').onclick = () => {
+  if (busy || draw.active() || doc.empty) return;
+  stopCompare();
+  generatePanel(doc, commit, hint);
 };
 
-async function loadExample(id) {
-  const d = designs[id];
-  lock(true);
-  try {
-    const [drawing, photo] = await Promise.all(
-      [d.line, d.art].map(async (asset) => {
-        const img = new Image();
-        img.src = 'assets/' + asset + '.webp';
-        await img.decode();
-        return img;
-      }),
-    );
-    function paint(img, right) {
-      resetPaper();
-      const pair = Number.isInteger(d.row),
-        sw = img.naturalWidth / (pair ? 2 : 1),
-        sh = img.naturalHeight / (pair ? 2 : 1);
-      const size = pair ? 0.96 : 0.8;
-      ctx.drawImage(
-        img,
-        pair && right ? sw : 0,
-        pair ? d.row * sh : 0,
-        sw,
-        sh,
-        (w * (1 - size)) / 2,
-        (h * (1 - size)) / 2,
-        w * size,
-        h * size,
-      );
-      return current();
-    }
-    const before = paint(drawing, false),
-      image = paint(photo, true);
-    commit({ image, before, photo: true, empty: false, name: d.name });
-    lock(false);
-    chooseFinish('tint');
-    setTool('pick');
-    chooseColor('#375dcc');
-    hint('Select a color on the example, then apply a new tint.');
-  } catch {
-    display(doc);
-    lock(false);
-    hint('Unable to open that design. Try again.');
+$('#open-lab').onclick = () => {
+  if (busy || draw.active() || doc.empty) return;
+  const mask = selected ? feather(doc.mask, w, h, doc.feather) : enclosed(doc.image.data, w, h);
+  if (!mask.some(Boolean)) return hint('Close the outline or select a component first.');
+  const component = selected && doc.parts.find(p => p.mask.every((v, i) => v === doc.mask[i]));
+  stopCompare();
+  openLab({
+    image: doc.image,
+    mask,
+    source: doc.reference ?? doc.original ?? doc.image,
+    name: doc.name,
+    part: component?.name ?? (selected ? 'Selected area' : 'Enclosed shapes'),
+    onApply(image, label) {
+      commit({ original: doc.original ?? doc.image, image, mask: emptyMask() });
+      chooseFinish('tint');
+      setTool('pick');
+      hint(label + ' applied. Compare or undo to inspect.');
+    },
+  });
+};
+
+function compare(a, b, left = 'Before', right = 'After') {
+  view.reset();
+  $('#before').getContext('2d').putImageData(a, 0, 0);
+  $('#after').getContext('2d').putImageData(b, 0, 0);
+  $('#left-label').textContent = left;
+  $('#right-label').textContent = right;
+  $('#mask').hidden = $('#guide').hidden = true;
+  $('#toggle').setAttribute('aria-pressed', 'true');
+  $('#compare').hidden = false;
+  $('#compare input').value = 50;
+  $('#compare input').oninput();
+  update();
+}
+$('#toggle').onclick = () => {
+  if ($('#compare').hidden) compare(doc.before, doc.image);
+  else {
+    stopCompare();
+    update();
   }
+};
+$('#compare input').oninput = () => $('#compare').style.setProperty('--x', $('#compare input').value + '%');
+
+function nameDialog(title, value, done) {
+  const dialog = $('#naming'),
+    input = $('#part-name');
+  $('#name-title').textContent = title;
+  input.value = value;
+  dialog.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return input.focus();
+    dialog.close();
+    done(input.value.trim());
+  };
+  dialog.showModal();
+  input.select();
+}
+$('#cancel-name').onclick = () => $('#naming').close();
+
+function parts() {
+  const list = $('#parts');
+  list.replaceChildren();
+  for (const part of doc.parts) {
+    const row = document.createElement('div');
+    const load = document.createElement('button'),
+      rename = document.createElement('button');
+    load.textContent = part.name;
+    load.onclick = () => commit({ mask: part.mask.slice(), feather: part.feather });
+    rename.textContent = 'Rename';
+    rename.onclick = () =>
+      nameDialog('Rename component', part.name, (name) => {
+        doc.parts = doc.parts.map((p) => (p === part ? { ...p, name } : p));
+        parts();
+        save();
+      });
+    const remove = document.createElement('button');
+    remove.textContent = 'Delete';
+    remove.onclick = () => {
+      if (!confirm('Delete the saved “' + part.name + '” mask? The canvas will stay unchanged.')) return;
+      doc.parts = doc.parts.filter((p) => p !== part);
+      parts();
+      save();
+      hint('Saved mask deleted.');
+    };
+    row.append(load, rename, remove);
+    list.append(row);
+  }
+}
+$('#save-part').onclick = () =>
+  nameDialog('Save selection', 'Component ' + (doc.parts.length + 1), (name) => {
+    doc.parts = [...doc.parts, { name, mask: doc.mask.slice(), feather: doc.feather }];
+    parts();
+    save();
+  });
+
+$('#versions').onclick = () => {
+  populate(doc, (item) => {
+    $('#timeline').close();
+    run(async () => {
+      const image = await pixels(doc, item);
+      if (!doc.empty) doc = await checkpoint(doc, 'Before restore');
+      commit({ image, parent: item.id, mask: emptyMask(), empty: stillEmpty(item.empty, image) });
+      setTool(doc.photo ? 'pick' : 'pen');
+      hint('Restored ' + item.name + '. Other versions are still available.');
+    });
+  });
+  $('#timeline').showModal();
+};
+$('#snapshot').onclick = () => {
+  $('#timeline').close();
+  nameDialog('Save version', 'Version ' + (doc.versions.length + 1), (name) =>
+    run(async () => {
+      doc = await checkpoint(doc, name);
+      save();
+      hint('Saved ' + name + '.');
+    }),
+  );
+};
+$('#compare-pair').onclick = () => {
+  const [a, b] = ['#left', '#right'].map((id) => entries(doc).find((v) => v.id === $(id).value));
+  $('#timeline').close();
+  run(async () => compare(await pixels(doc, a), await pixels(doc, b), a.name, b.name));
+};
+
+function openDoc(item) {
+  doc = hydrate(item);
+  stack = new History();
+  writer = new Autosave(item.id ? (item.revision ?? 'legacy') : null, savedStatus);
+  savedStatus(item.id ? 'Saved on this device' : '');
+  paint();
+  parts();
+  view.reset();
+  setTool(doc.photo ? 'pick' : 'pen');
+  chooseFinish(doc.photo ? 'tint' : 'satin');
+  if (doc.photo) chooseColor('#375dcc');
+  if (!item.id) save();
+}
+function fresh() {
+  openDoc({ image: blank(), empty: true, name: 'Untitled sketch' });
+}
+$('#new').onclick = () =>
+  run(async () => {
+    if (await canSwitch()) fresh();
+  });
+$('#sample').onclick = () =>
+  run(async () => {
+    if (await canSwitch()) openDoc({ image: lamp(), name: 'Dome lamp', empty: false });
+  });
+projectLibrary({
+  current: () => doc,
+  writer: () => writer,
+  open: openDoc,
+  fresh,
+  retry: save,
+  nameDialog,
+  renamed: (saved) => {
+    doc = { ...doc, name: saved.name, saved: saved.saved, revision: saved.revision };
+    writer.revision = saved.revision;
+    update();
+  },
+});
+function loadExample(id) {
+  return run(async () => {
+    if (await canSwitch()) openDoc(await study(designs[id]));
+  });
 }
 for (const [id, d] of designs.entries()) {
   const b = document.createElement('button');
@@ -437,105 +365,102 @@ for (const [id, d] of designs.entries()) {
   $('#examples').append(b);
 }
 $('#import').onclick = () => $('#image').click();
-$('#image').onchange = async (e) => {
-  const file = e.target.files?.[0];
+$('#image').onchange = (e) => {
+  const [file] = e.target.files;
   e.target.value = '';
-  if (!file) return;
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 15 * 1024 ** 2) {
-    hint('Choose a PNG, JPEG, or WebP smaller than 15 MB.');
-    return;
-  }
-  lock(true);
-  try {
-    const img = await createImageBitmap(file);
-    const scale = Math.min(w / img.width, h / img.height) * 0.94;
-    resetPaper();
-    ctx.drawImage(
-      img,
-      (w - img.width * scale) / 2,
-      (h - img.height * scale) / 2,
-      img.width * scale,
-      img.height * scale,
-    );
-    img.close();
-    commit({ image: current(), before: null, name: 'Imported design', empty: false, photo: false });
-    lock(false);
-    setTool('pen');
-    chooseFinish('satin');
-    hint('Render closed outlines or select part of the image to edit.');
-  } catch {
-    display(doc);
-    lock(false);
-    hint('This image could not be opened. Try a different file.');
-  }
+  if (file)
+    run(async () => {
+      if (await canSwitch())
+        openDoc({ image: await readImage(file, w, h), upload: file, name: 'Imported design', empty: false });
+    });
 };
-document.addEventListener('keydown', (e) => {
-  if (busy || gesture || e.target.tagName === 'INPUT') return;
-  if (e.key === 'Escape') {
-    if (!$('#compare').hidden) stopCompare();
-    else {
-      clearSelection();
-      update();
-    }
-    return;
-  }
-  if (e.metaKey || e.ctrlKey) {
-    if (e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      (e.shiftKey ? $('#redo') : $('#undo')).click();
-    }
-    return;
-  }
-  const mode = { p: 'pen', b: 'mask', e: 'erase', o: 'ellipse', r: 'box', w: 'pick' }[
-    e.key.toLowerCase()
-  ];
-  if (mode) setTool(mode);
-});
-$('#recent').onclick = async () => {
-  const list = $('#list');
-  list.replaceChildren();
-  const recent = await loadDrafts().catch(() => null);
-  if (!recent) list.textContent = 'Device storage unavailable. Export your work before leaving.';
-  else if (!recent.length) list.textContent = 'Your first drawing will appear here.';
-  else
-    for (const item of recent) {
-      const button = document.createElement('button');
-      const thumb = document.createElement('canvas');
-      thumb.width = w;
-      thumb.height = h;
-      thumb.getContext('2d').putImageData(item.image, 0, 0);
-      const title = document.createElement('strong'),
-        date = document.createElement('small');
-      title.textContent = item.name;
-      date.textContent = new Date(item.saved).toLocaleString();
-      button.append(thumb, title, date);
-      button.onclick = () => {
-        $('#drafts').close();
-        commit(item);
-        setTool(item.photo ? 'pick' : 'pen');
-        chooseFinish(item.photo ? 'tint' : 'satin');
-        if (item.photo) chooseColor('#375dcc');
-      };
-      list.append(button);
-    }
-  $('#drafts').showModal();
-};
-async function init() {
-  resetPaper();
-  doc = { image: current(), before: null, name: 'Untitled sketch', empty: true, photo: false };
-  lock(true);
-  const [draft] = await loadDrafts().catch(() => []);
-  display(draft || doc);
-  lock(false);
-  setTool(doc.photo ? 'pick' : 'pen');
-  if (doc.photo) {
-    chooseFinish('tint');
-    chooseColor('#375dcc');
-  }
-  const params = new URLSearchParams(location.search);
-  if (params.has('study') && /^[012]$/.test(params.get('study')))
-    await loadExample(Number(params.get('study')));
-  else if (params.has('new') && !doc.empty) blank();
-  if (params.size) history.replaceState(null, '', location.pathname);
+for (const [id, kind] of [
+  ['export', 'canvas'],
+  ['base-png', 'canvas'],
+  ['original-png', 'original'],
+  ['mask-png', 'mask'],
+  ['exchange-mask', 'mask'],
+]) {
+  $('#' + id).onclick = () =>
+    run(async () => {
+      await exportPNG(doc, kind);
+      hint('Exported ' + kind + ' at ' + w + ' × ' + h + '.');
+    });
 }
-init();
+$('#upload-file').onclick = () => download(doc.upload, doc.upload.name);
+$('#import-result').onclick = () => $('#result').click();
+$('#result').onchange = (e) => {
+  const [file] = e.target.files;
+  e.target.value = '';
+  if (file)
+    run(async () => {
+      const image = await applyResult(doc, file);
+      const base = await checkpoint(doc, 'Before import');
+      const result = await checkpoint({ ...base, image, empty: false }, 'Imported result');
+      commit({ ...result, mask: emptyMask() });
+      hint('Applied inside the selection. Compare or undo to inspect.');
+    });
+};
+
+$('#keys').onclick = () => $('#shortcuts').showModal();
+document.addEventListener('keydown', (e) => {
+  if (
+    busy ||
+    draw.active() ||
+    $('dialog[open]') ||
+    e.target.matches('select,textarea,input:not([type=range])')
+  )
+    return;
+  const key = e.key.toLowerCase();
+  if (e.metaKey || e.ctrlKey) {
+    if (key === 'z') {
+      e.preventDefault();
+      step(e.shiftKey);
+    }
+    return;
+  }
+  if (e.code === 'Space' && e.target.matches('button:focus-visible') && !$('.board-frame').matches(':hover'))
+    return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    view.setSpace(true);
+  } else if (key === 'escape') {
+    if (!$('#compare').hidden) {
+      stopCompare();
+      update();
+    } else if (selected) $('#clear').click();
+  } else if (key === '0') view.reset();
+  else if (key === '1') view.actual();
+  else if (key === '+' || key === '=') view.zoom(1.25);
+  else if (key === '-') view.zoom(0.8);
+  else if (key === 'i') $('#invert').click();
+  else if (key === 'v') $('#versions').click();
+  else if (key === '?') $('#keys').click();
+  else if (key === '[' || key === ']') inspector.adjustSize(key === '[' ? -2 : 2);
+  else {
+    const next = {
+      p: 'pen',
+      b: 'mask',
+      e: 'erase',
+      o: 'ellipse',
+      r: 'box',
+      w: 'pick',
+      l: 'lasso',
+      h: 'hand',
+    }[key];
+    if (next) setTool(next);
+  }
+});
+
+fresh();
+const params = new URLSearchParams(location.search);
+if (/^[012]$/.test(params.get('study'))) await loadExample(Number(params.get('study')));
+else if (!params.has('new')) {
+  await run(async () => {
+    const draft = await lastProject().catch((error) => {
+      hint(storageMessage(error));
+    });
+    if (draft) openDoc(draft);
+  });
+}
+if (params.size) history.replaceState(null, '', location.pathname);
