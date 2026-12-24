@@ -41,7 +41,7 @@ export function generatePanel(doc, commit, hint) {
   $('mode').value = 'demo';
   if (location.protocol === 'https:' && /^sketchforge-studio-preview\.[a-z0-9-]+\.workers\.dev$/.test(location.hostname) &&
       !$('mode').querySelector('[value=cloud]')) {
-    $('mode').add(new Option('Cloudflare AI · private preview','cloud'));
+    $('mode').add(new Option('Cloudflare AI','cloud'));
   }
   const local = ['http://127.0.0.1:4173','http://localhost:4173'].includes(location.origin);
   const option = $('mode').querySelector('[value=server]');

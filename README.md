@@ -38,7 +38,7 @@ Try changing the sneaker’s orange heel to blue. This works in a browser withou
 | Mode | What happens | Access |
 | --- | --- | --- |
 | Offline demo | Browser shading for a closed sketch or tint for a selection | Anyone using Studio |
-| Cloudflare AI | FLUX.2 Klein 4B processes a canvas and prompt | Hosted preview, currently owner-key access |
+| Cloudflare AI | FLUX.2 Klein 4B processes a canvas and prompt | Hosted Studio with Turnstile and daily limits |
 | Local backend with mock provider | Exercises uploads, progress, retry and cancellation | Node.js 24 |
 | Local backend with ComfyUI | Uses Stable Diffusion 1.5 and ControlNet or inpainting | Local setup and model weights |
 
@@ -88,7 +88,7 @@ flowchart TD
 
 | What you see | What to do |
 | --- | --- |
-| Preview asks for a key | Choose Offline demo for browser tools. Keep the owner key private. |
+| Preview asks for a key | This deployment is in owner mode. Use Offline demo. Never share the owner key. |
 | Only part of the sole changed | Re-select the entire sole on the current render. Reusing an older selection can leave gaps. |
 | A halo appears near the heel | Discard, zoom in, subtract background pixels and try light feathering. |
 | Daily limit reached | Use browser tools or local AI. The shared counter resets at midnight UTC, 5:30 AM in India. |

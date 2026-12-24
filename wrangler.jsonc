@@ -10,7 +10,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Limiter"] }],
   "vars": {
     // "on" lets anyone render without the key, within the limits below.
-    "PUBLIC_AI": "off",
+    "PUBLIC_AI": "on",
+    "OWNER_CHECK": "off",
     "LIMIT_PER_MINUTE": "2",
     "LIMIT_PER_DAY": "8",
     "LIMIT_GLOBAL_DAY": "60",

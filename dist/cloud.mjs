@@ -42,7 +42,9 @@ export async function humanToken(sitekey, signal) {
 
 export async function renderCloud(base, mask, radius, brief, signal) {
   const access = await fetch('/api/limits',{signal, cache:'no-store', credentials:'omit'})
-    .then(r => r.ok ? r.json() : {access:'key'}, () => ({access:'key'}));
+    .then(r => r.ok ? r.json() : null);
+  if (!['key', 'public'].includes(access?.access))
+    throw Error('Unable to check cloud access. Please try again.');
   const headers = {'X-Brief':encodeURIComponent(brief)};
   if (access.access === 'public') {
     if (!access.turnstile) throw Error('Cloud preview is locked.');
