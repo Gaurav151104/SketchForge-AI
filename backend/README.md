@@ -6,7 +6,7 @@ A local job server for the studio. It accepts a sketch, or a sketch plus a selec
 - **Uses the mock provider by default.** The mock produces labelled previews with Sharp, so the full flow works without a GPU. Set `PROVIDER=comfyui` once a local ComfyUI is installed.
 - **Stores only what jobs need.** Projects and versions stay in the browser. SQLite records job inputs, outputs and progress events, and files are stored by content hash.
 
-For endpoints, events and error codes, see the [API integration guide](docs/API.md).
+For endpoints, events and error codes, see the [API integration guide](docs/API.md). Security controls and remaining risks are in [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Run it
 

@@ -37,6 +37,22 @@ const schema = z
     DATA_DIR: dir('./data'),
     STORAGE_DIR: dir('./storage'),
     MAX_UPLOAD_MB: z.coerce.number().positive().max(64).default(15),
+    /** Uploads being decoded at once. Each can hold its file plus decoded pixels in RAM. */
+    MAX_CONCURRENT_UPLOADS: z.coerce.number().int().min(1).max(32).default(4),
+    /** Requests per minute from one client address, across the whole API. */
+    RATE_LIMIT_PER_MIN: z.coerce.number().int().min(10).max(100_000).default(600),
+    /** A request handler that has not answered after this long gets a 503 (progress streams excluded). */
+    REQUEST_TIMEOUT_MS: z.coerce.number().int().min(100).max(600_000).default(60_000),
+    /** Open progress streams in total, and per job. */
+    MAX_SSE_STREAMS: z.coerce.number().int().min(1).max(1000).default(32),
+    MAX_SSE_STREAMS_PER_JOB: z.coerce.number().int().min(1).max(100).default(4),
+    /** Uploads and new jobs are refused once stored images reach this size (0 = no quota). */
+    MAX_STORAGE_MB: z.coerce.number().min(0).default(5120),
+    /**
+     * Optional shared secret. When set, every API request except GET /api/health must send
+     * `Authorization: Bearer <token>`. Off by default: the API is loopback-only and the studio does not send it.
+     */
+    API_TOKEN: z.string().min(24, 'API_TOKEN must be at least 24 characters.').max(512).optional(),
     MAX_QUEUE: z.coerce.number().int().min(1).max(500).default(20),
     JOB_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
     JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
@@ -75,9 +91,16 @@ const schema = z
         path: ['COMFYUI_URL'],
         message: 'COMFYUI_URL must be loopback unless ALLOW_REMOTE_COMFYUI=true.',
       });
-    for (const origin of c.ALLOWED_ORIGINS)
-      if (!URL.canParse(origin) || new URL(origin).origin !== origin)
+    for (const origin of c.ALLOWED_ORIGINS) {
+      if (!URL.canParse(origin) || new URL(origin).origin !== origin) {
         ctx.addIssue({ code: 'custom', path: ['ALLOWED_ORIGINS'], message: `Invalid origin: ${origin}` });
+        continue;
+      }
+      const url = new URL(origin);
+      // The API is local-only: only pages served from this machine may drive it.
+      if (!/^https?:$/.test(url.protocol) || !isLoopbackHostname(url.hostname))
+        ctx.addIssue({ code: 'custom', path: ['ALLOWED_ORIGINS'], message: `Origin must be http(s) on a loopback host: ${origin}` });
+    }
   });
 
 export type Config = z.output<typeof schema>;

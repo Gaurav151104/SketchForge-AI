@@ -39,7 +39,7 @@ export class Storage {
     await rename(tmp, full);
   }
 
-  read(rel: string): Promise<Buffer> {
+  async read(rel: string): Promise<Buffer> {
     return readFile(this.abs(rel));
   }
 

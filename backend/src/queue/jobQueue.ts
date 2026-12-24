@@ -4,6 +4,7 @@ import type { AssetRepository } from '../db/repositories/assets.ts';
 import { TERMINAL, type Job, type JobError, type JobParams, type JobRepository, type JobType } from '../db/repositories/jobs.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
 import type { Logger } from '../lib/logger.ts';
+import { publicMessage } from '../lib/redact.ts';
 import { ProviderError, sleep, type ImageProvider } from '../providers/types.ts';
 import type { EventBroker } from './eventBroker.ts';
 import type { JobRunner } from './runner.ts';
@@ -358,9 +359,10 @@ export class JobQueue {
     if (combined.aborted) {
       error = { code: 'JOB_TIMEOUT', message: 'The job took too long and was stopped.', retryable: false };
     } else if (err instanceof ProviderError) {
-      error = { code: err.code, message: err.message, retryable: err.retryable };
+      // Provider text (ComfyUI exceptions) is stored and shown to clients: strip local paths and secrets.
+      error = { code: err.code, message: publicMessage(err.message), retryable: err.retryable };
     } else if (err instanceof AppError) {
-      error = { code: err.code, message: err.message, retryable: false };
+      error = { code: err.code, message: publicMessage(err.message), retryable: false };
     } else {
       this.logger.error('Job failed unexpectedly', { jobId: id, err: String((err as Error)?.stack ?? err) });
       error = { code: 'INTERNAL', message: 'The job failed unexpectedly.', retryable: false };

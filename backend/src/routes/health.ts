@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import { CANVAS } from '../config.ts';
 import { VERSION, type AppContext } from '../context.ts';
+import { redactDeep } from '../lib/redact.ts';
 
 const MB = 1048576;
 const toMb = (bytes: number | null | undefined) => (typeof bytes === 'number' ? Math.round(bytes / MB) : null);
@@ -22,7 +23,7 @@ export function healthRoutes(ctx: AppContext): Router {
     res.json({
       version: VERSION,
       canvas: CANVAS,
-      provider: { name: ctx.provider.name, ...health, capabilities: ctx.provider.capabilities() },
+      provider: { name: ctx.provider.name, ...redactDeep(health), capabilities: ctx.provider.capabilities() },
       queue: {
         queued: ctx.jobs.queuedIds().length,
         running: ctx.queue.runningJobId,
@@ -64,7 +65,8 @@ export function healthRoutes(ctx: AppContext): Router {
       version: VERSION,
       uptimeS: Math.round((Date.now() - ctx.startedAt) / 1000),
       runtime: { node: process.version, platform: process.platform, arch: process.arch },
-      provider: { name: ctx.provider.name, capabilities: ctx.provider.capabilities(), ...provider },
+      // Provider output can carry local paths (ComfyUI's argv, error text). Clients see them redacted.
+      provider: { name: ctx.provider.name, capabilities: ctx.provider.capabilities(), ...redactDeep(provider) },
       backend: {
         memoryMb: { rss: toMb(mem.rss), heapUsed: toMb(mem.heapUsed), external: toMb(mem.external), arrayBuffers: toMb(mem.arrayBuffers) },
         system: { totalMemMb: toMb(os.totalmem()), freeMemMb: toMb(os.freemem()), cpus: os.cpus().length },
@@ -76,7 +78,7 @@ export function healthRoutes(ctx: AppContext): Router {
           streams: ctx.broker.subscriberCount(),
         },
       },
-      recommendations: [...provider.recommendations, ...backendRecommendations],
+      recommendations: [...redactDeep(provider.recommendations), ...backendRecommendations],
     });
   });
 

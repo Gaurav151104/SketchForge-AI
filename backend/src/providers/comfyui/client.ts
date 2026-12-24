@@ -45,6 +45,9 @@ export class ComfyUnavailableError extends ProviderError {
 }
 
 /** Thin wrapper over ComfyUI's HTTP and WebSocket API. */
+/** Largest image accepted from ComfyUI's /view. */
+export const MAX_RESULT_BYTES = 64 * 1024 * 1024;
+
 export class ComfyClient {
   readonly baseUrl: string;
   readonly clientId: string;
@@ -173,7 +176,15 @@ export class ComfyClient {
     const q = new URLSearchParams({ filename: ref.filename, subfolder: ref.subfolder, type: ref.type });
     const res = await this.request(`/view?${q}`, { signal });
     if (!res.ok) throw new ProviderError('PROVIDER_BAD_OUTPUT', `ComfyUI could not serve the result (HTTP ${res.status}).`, { retryable: true });
-    return Buffer.from(await res.arrayBuffer());
+    // A result is a few MB at most. Refuse anything far larger instead of buffering it.
+    const tooBig = () => new ProviderError('PROVIDER_BAD_OUTPUT', 'ComfyUI returned an unexpectedly large result.', { retryable: false });
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_RESULT_BYTES) {
+      await res.body?.cancel().catch(() => undefined);
+      throw tooBig();
+    }
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > MAX_RESULT_BYTES) throw tooBig();
+    return data;
   }
 
   /** Best effort: remove from the queue if pending, interrupt if executing. */
