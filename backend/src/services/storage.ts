@@ -25,6 +25,10 @@ export class Storage {
   }
 
   private abs(rel: string): string {
+    // Reject both separator styles even when a database moves between platforms.
+    if (path.win32.isAbsolute(rel) || /^[A-Za-z]:/.test(rel) || rel.split(/[\\/]/).includes('..')) {
+      throw new Error('Path escapes storage root.');
+    }
     const full = path.resolve(this.root, rel);
     if (!full.startsWith(this.root + path.sep)) throw new Error('Path escapes storage root.');
     return full;
