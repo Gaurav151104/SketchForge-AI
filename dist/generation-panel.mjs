@@ -45,8 +45,19 @@ export function generatePanel(doc, commit, hint) {
   $('mode').onchange = reset;
   $('prompt').value = mask ? 'Change the selected material to dark blue suede. Preserve seams and outlines.'
     : 'Studio product photograph on white. Preserve the sketch proportions and orientation.';
-  // Matches the server defaults: an edit runs the inpainting model at full denoise, a generation
-  // uses 0.75 as the ControlNet weight. An empty field sends no value, so the server default applies.
+  $('sketch-options').hidden = Boolean(mask);
+  $('edit-options').hidden = !mask;
+  $('cleanup').checked = true;
+  $('background').value = 'studio';
+  $('edit-mode').value = 'restyle';
+  $('detail').value = '0';
+  function showDetail() {
+    const percent = Math.round($('detail').valueAsNumber * 100) + '%';
+    $('detail-value').value = percent;
+    $('detail').setAttribute('aria-valuetext', percent);
+  }
+  $('detail').oninput = showDetail;
+  showDetail();
   $('strength').placeholder = mask ? '1.0' : '0.75';
   $('close').onclick = () => modal.close();
   modal.oncancel = e => { if ($('close').disabled) e.preventDefault(); };
@@ -71,6 +82,16 @@ export function generatePanel(doc, commit, hint) {
         return;
       }
       if (input.value !== '') params[key] = input.valueAsNumber;
+    }
+    // Send only overrides valid for this job. The API supplies all other defaults.
+    if (server()) {
+      if (mask) {
+        if ($('edit-mode').value !== 'restyle') params.editMode = $('edit-mode').value;
+        if ($('detail').valueAsNumber > 0) params.detail = $('detail').valueAsNumber;
+      } else {
+        if (!$('cleanup').checked) params.cleanup = false;
+        if ($('background').value !== 'studio') params.background = $('background').value;
+      }
     }
     const prompt = $('prompt').value.trim();
     if (server() && !prompt) {
@@ -150,6 +171,7 @@ export function generatePanel(doc, commit, hint) {
     result = null;
     for (const id of ['cancel','close','accept','discard','before','start']) $(id).onclick = null;
     $('mode').onchange = null;
+    $('detail').oninput = null;
     modal.onclose = modal.oncancel = null;
   };
   reset();
