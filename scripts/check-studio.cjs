@@ -187,6 +187,30 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await wait();
     assert.deepEqual(await pixels('#before'), [17, 34, 51, 255]);
     assert.deepEqual(await pixels('#after'), [239, 16, 0, 255]);
+    const originalSize = page.viewportSize();
+    const exported = await getPNG('#export');
+    await wait();
+    const map = page.locator('#difference-map');
+    assert.equal(await map.evaluate((canvas) => canvas.width), 0);
+    const slider = page.locator('#compare input');
+    await slider.fill('36');
+    await click('#show-differences');
+    assert.equal(await slider.isVisible(), false);
+    assert.deepEqual(await pixels('#difference-map'), [250, 84, 31, 255]);
+    assert.match(await page.textContent('#difference-stats'), /Total: 960,000/);
+    for (const width of [320, 1366]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert.ok(await page.locator('#difference-stats').evaluate((stats) =>
+        stats.scrollWidth <= stats.clientWidth && stats.getBoundingClientRect().right <= innerWidth));
+    }
+    await page.setViewportSize(originalSize);
+    assert.deepEqual(await getPNG('#export'), exported);
+    await wait();
+    await click('#show-differences');
+    assert.equal(await slider.inputValue(), '36');
+    assert.equal(await slider.isVisible(), true);
+    await click('#show-differences');
+    console.log('OK pixel difference, slider restoration and clean PNG export');
     await page.keyboard.press('Escape');
     await click('#versions');
     await click('#version-list div:first-child button');
