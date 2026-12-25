@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { combine, invert, feather, composite, maskPixels } from '../dist/selection.mjs';
+import { combine, invert, feather, composite, maskPixels, coverage, coverageLabel } from '../dist/selection.mjs';
 import { replay, diff, History } from '../dist/history.mjs';
 import { hydrate, entries, pixels } from '../dist/versions.mjs';
 import { anchored } from '../dist/viewport.mjs';
@@ -109,4 +109,26 @@ test('transparent result pixels never wipe out the selected base or its alpha', 
     [...composite(src, candidate, Uint8Array.of(255, 255))],
     [20, 40, 60, 140, 255, 255, 255, 190],
   );
+});
+
+test('selection coverage counts the binary mask against the real canvas size', () => {
+  const mask = Uint8Array.of(0, 255, 255, 0, 1, 0);
+  assert.deepEqual(coverage(mask, 3, 2), { selected: 3, protected: 3, total: 6, ratio: 0.5 });
+  assert.equal(coverageLabel(coverage(mask, 3, 2)), '50.0%');
+  const inverted = coverage(invert(mask), 3, 2);
+  assert.equal(inverted.selected, 3);
+  assert.deepEqual(coverage(new Uint8Array(6), 2, 3), { selected: 0, protected: 6, total: 6, ratio: 0 });
+  assert.throws(() => coverage(mask, 4, 2), /Invalid selection size/);
+  assert.throws(() => coverage(mask, 0, 6), /Invalid selection size/);
+  assert.deepEqual([...mask], [0, 255, 255, 0, 1, 0], 'the mask is not changed');
+});
+
+test('coverage labels never round a partial selection to 0% or 100%', () => {
+  const total = 1200 * 800;
+  assert.equal(coverageLabel({ selected: 0, total }), '0%');
+  assert.equal(coverageLabel({ selected: 1, total }), '<0.1%');
+  assert.equal(coverageLabel({ selected: 960, total }), '0.1%');
+  assert.equal(coverageLabel({ selected: total / 4, total }), '25.0%');
+  assert.equal(coverageLabel({ selected: total - 1, total }), '>99.9%');
+  assert.equal(coverageLabel({ selected: total, total }), '100%');
 });

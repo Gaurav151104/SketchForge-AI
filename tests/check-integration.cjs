@@ -63,8 +63,41 @@ const assert = require('node:assert/strict');
         assert.notEqual(await frame(),cleaned);
       }
     }
+    // Selection coverage follows the binary mask through every kind of change.
+    const total=1200*800;
+    const coverage=async()=>{
+      const num=async id=>Number((await page.textContent(id)).replace(/,/g,''));
+      return {label:await page.textContent('#coverage-percent'),selected:await num('#coverage-selected'),protected:await num('#coverage-protected')};
+    };
+    await page.click('[data-panel="selection"]');
+    assert.ok(await page.locator('#coverage .coverage-bar').isVisible());
+    if (await page.isEnabled('#clear')) await page.click('#clear');
+    assert.deepEqual(await coverage(),{label:'0%',selected:0,protected:total});
+    await draw('mask');
+    const drawn=await coverage();
+    assert.ok(drawn.selected>0 && drawn.selected+drawn.protected===total);
+    assert.equal(drawn.label,(100*drawn.selected/total).toFixed(1)+'%');
+    const bar=await page.locator('#coverage-fill').evaluate(e=>e.getBoundingClientRect().width/e.parentElement.getBoundingClientRect().width);
+    assert.ok(Math.abs(bar-drawn.selected/total)<0.01,'bar width matches coverage');
+    await page.click('#invert');
+    const inverted=await coverage();
+    assert.deepEqual([inverted.selected,inverted.protected],[drawn.protected,drawn.selected]);
+    await page.click('#undo');
+    assert.deepEqual(await coverage(),drawn);
+    await page.click('#redo');
+    assert.deepEqual(await coverage(),inverted);
+    await page.click('#undo');
+    await page.click('#save-part');
+    await page.click('#naming button[type=submit], #naming form button:not(#cancel-name)');
+    await page.click('#clear');
+    assert.equal((await coverage()).selected,0);
+    await page.locator('#parts button').first().click();
+    assert.deepEqual(await coverage(),drawn,'a saved mask restores its coverage');
+    await page.setViewportSize({width:320,height:640});
+    const overflow=await page.locator('#coverage').evaluate(e=>e.scrollWidth-e.clientWidth);
+    assert.ok(overflow<=0,'coverage fits at 320 px');
     assert.deepEqual(errors,[]);
-    console.log('Cleanup, history, generation, discard and masked acceptance passed.');
+    console.log('Cleanup, history, generation, discard, masked acceptance and selection coverage passed.');
   } catch (e) {
     console.error(errors, await page.locator('#gen-state,#clean-status,#hint').allTextContents());
     throw e;

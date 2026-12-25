@@ -1052,3 +1052,33 @@ dialog p,
 
 /* Cloudflare Turnstile appears here only when it needs a click. */
 .gen-turnstile:not(:empty) { margin: 8px 0; min-height: 65px; }
+
+/* Selection coverage: counts from the binary mask, bar in the studio orange. */
+.coverage {
+  margin: 14px 0 4px;
+}
+.coverage .line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.coverage-bar {
+  height: 4px;
+  margin: 8px 0 6px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 2px;
+}
+.coverage-bar span {
+  display: block;
+  height: 100%;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.coverage-counts {
+  margin: 0;
+  font: 400 0.75rem var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

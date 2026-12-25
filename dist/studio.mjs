@@ -4,7 +4,7 @@ import { designs } from './catalog.mjs';
 import { Autosave, storageMessage } from './drafts.mjs';
 import { lastProject, remember, projectLibrary } from './projects.mjs';
 import { canvas, w, h, display, preview, drawing, emptyMask, blank, lamp, study } from './canvas.mjs';
-import { invert, feather } from './selection.mjs';
+import { invert, feather, coverage, coverageLabel } from './selection.mjs';
 import { viewport } from './viewport.mjs';
 import { openLab } from './material-lab.mjs';
 import { enclosed } from './engine.mjs';
@@ -95,10 +95,24 @@ function stopCompare() {
   $('#guide').hidden = !doc.empty;
 }
 
+// Counted from the binary mask only when it changes (commit, undo, redo, load), never mid-stroke.
+let counted = null;
+function showCoverage() {
+  if (doc.mask === counted) return;
+  counted = doc.mask;
+  const c = coverage(doc.mask, w, h);
+  const number = (n) => n.toLocaleString('en');
+  $('#coverage-percent').textContent = coverageLabel(c);
+  $('#coverage-selected').textContent = number(c.selected);
+  $('#coverage-protected').textContent = number(c.protected);
+  $('#coverage-fill').style.transform = 'scaleX(' + c.ratio + ')';
+}
+
 function paint() {
   stopCompare();
   display(doc.image);
   selected = doc.mask.some(Boolean);
+  showCoverage();
   preview(doc.mask, doc.feather);
   update();
 }
