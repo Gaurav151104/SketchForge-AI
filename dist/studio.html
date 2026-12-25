@@ -165,6 +165,13 @@
             <button id="invert">Invert mask</button>
             <button id="clear">Clear selection</button>
           </div>
+          <div class="coverage" id="coverage">
+            <div class="line">Coverage <output id="coverage-percent">0%</output></div>
+            <div class="coverage-bar" aria-hidden="true"><span id="coverage-fill"></span></div>
+            <p class="coverage-counts">
+              <span id="coverage-selected">0</span> selected · <span id="coverage-protected">0</span> protected&nbsp;px
+            </p>
+          </div>
           <h3>Components</h3>
           <button id="save-part" class="wide">Save selection</button>
           <div id="parts"></div>
