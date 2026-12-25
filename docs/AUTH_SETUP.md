@@ -81,8 +81,11 @@ verifier in that browser. The link from the email must therefore be opened **in 
 - **Sign in before confirming** offers to resend the confirmation email.
 - **Forgot password** shows the same message whether or not the address has an account. The link opens "Set a
   new password" (Supabase's `PASSWORD_RECOVERY` event), and the new password must pass the same strength check.
-- **A link opened in another browser, or after it expires**, makes the page say the link could not sign you in
-  on this browser. The code is also removed from the address bar.
+- **A link opened in another browser** cannot be completed there. The page says so and asks the user to sign in
+  with their password, which works because the email address is already confirmed.
+- **An expired or used link** is reported as expired. It does not end a session that is already active.
+
+In every case the code or error is removed from the address bar.
 
 The page also handles sign-up for an address that is already registered. With confirmation on, Supabase answers
 exactly as it would for a new address, so the page shows the same "Check your email" screen and reveals nothing.
@@ -209,10 +212,15 @@ unchanged. `scripts/check-demo.mjs` asserts this.
 - [x] The Studio Sign in link, initials avatar and account menu with sign-out (keyboard and pointer).
 - [x] Session restoration, expired-session handling, network-failure messages, honest offline sign-out, and
       removal of callback parameters from the address bar.
-- [x] Regression tests in `tests/auth.test.mjs`. Browser checks at 1366 px and 320 px for guest mode, missing
+- [x] Regression tests in `tests/auth.test.mjs`. Chrome checks at 1366 px and 320 px for guest mode, missing
       configuration and an unreachable project.
+- [x] Sign-up, confirmation, sign-in, Google, reset, expiry and sign-out in Chrome with the real SDK and the
+      Worker's CSP, against a **local stand-in** for the Auth API. No real Supabase project, Google account or
+      email has been used yet.
 
 **Remaining**
+- [ ] Owner: add accounts to the Privacy Policy before turning them on. It should cover the email address, the
+      Google profile name, Supabase as the processor and how to have an account deleted.
 - [ ] Owner: create the Supabase project and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (sections 1–2).
 - [ ] Owner: create the Google OAuth client and enable the provider (section 4).
 - [ ] Owner: configure custom SMTP before public sign-ups.
@@ -234,8 +242,8 @@ unchanged. `scripts/check-demo.mjs` asserts this.
 | Symptom | Likely cause |
 | --- | --- |
 | The page says accounts are not available | `/api/auth/config` returned `enabled:false`. With `missing`, the values are not set. With `misconfigured`, the URL is invalid or the key is a secret. |
-| "Unable to reach the sign-in service" | The device is offline, the project is paused, or the Worker vars are not deployed (the CSP then blocks Supabase). |
+| "Unable to reach the sign-in service" | The device is offline, the project is paused, or `SUPABASE_URL` is wrong. |
 | Google shows `redirect_uri_mismatch` | The Google client's redirect URI must be the Supabase callback URL, not the SketchForge page. |
-| You land on the Site URL instead of `/auth` | The exact page URL is missing from **Redirect URLs**. |
-| "This link could not sign you in on this browser" | The link was opened in another browser, or it expired. Request a new one from the same browser. |
+| You land on the Site URL instead of the page you started from | That page's exact URL is missing from **Redirect URLs**. |
+| "This link could not sign you in on this browser" | The link was opened in a different browser from the one that requested it. Sign in with the password, or request a new reset link here. |
 | No confirmation email arrives | The built-in sender's limits apply. Configure SMTP. |

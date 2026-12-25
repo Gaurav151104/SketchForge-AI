@@ -57,9 +57,13 @@ test('Supabase errors become actionable messages without internals', () => {
   assert.match(authMessage({ code: 'otp_expired', status: 403 }), /expired/);
   assert.match(authMessage({ message: 'stack trace at db.internal:5432' }), /^Something went wrong/);
   assert.deepEqual(callbackError('https://a.example/auth?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid'),
-    { code: 'otp_expired', status: 400, message: 'Email link is invalid' });
+    { code: 'otp_expired', message: 'Email link is invalid' });
   assert.equal(callbackError('https://a.example/auth#error=server_error').code, '');
   assert.equal(callbackError('https://a.example/auth?code=abc'), null);
+  // Cancelling at Google, with and without a description. Nobody typed anything, so never "check the details".
+  for (const query of ['error=access_denied&error_description=', 'error=access_denied&error_description=The+user+denied+your+request'])
+    assert.match(authMessage(callbackError('https://a.example/auth?' + query)), /was cancelled/);
+  assert.match(authMessage(callbackError('https://a.example/auth?error=server_error&error_description=Unable+to+exchange+external+code')), /^Something went wrong/);
 });
 
 // A test double for the SDK. It records calls and replays scripted responses; it is never used by the product.
@@ -137,6 +141,39 @@ test('callback codes and errors are removed from the address bar, and errors are
   const s2 = await createAuth({ config, sdk: fakeSdk(), storage: memory(), ...failed }).start();
   assert.match(s2.message, /expired/);
   assert.deepEqual(failed.replaced, ['/auth.html']);
+});
+
+test('a new sign-in clears the earlier message, and a token refresh keeps the current one', async () => {
+  // The page returns to Studio only when there is no message left to read.
+  for (const href of ['https://app.example/auth.html?code=opened-elsewhere', 'https://app.example/auth.html?error=access_denied&error_code=otp_expired']) {
+    const sdk = fakeSdk();
+    const auth = createAuth({ config, sdk, storage: memory(), ...place(href) });
+    await auth.start();
+    assert.notEqual(auth.state.message, ''); assert.equal(auth.state.tone, 'error');
+    sdk.emit('SIGNED_IN', session);
+    assert.deepEqual([auth.state.status, auth.state.message], ['signed-in', '']);
+    await auth.signOut();
+    assert.deepEqual([auth.state.message, auth.state.tone], ['You are signed out.', 'success']);
+    sdk.emit('SIGNED_IN', session);
+    assert.deepEqual([auth.state.status, auth.state.message], ['signed-in', '']);
+  }
+  const sdk = fakeSdk();
+  const auth = createAuth({ config, sdk, storage: memory(), ...place('https://app.example/auth.html') });
+  await auth.start();
+  sdk.emit('PASSWORD_RECOVERY', session);
+  await auth.updatePassword('Tread-line 42 orange');
+  sdk.emit('TOKEN_REFRESHED', session);
+  assert.deepEqual([auth.state.status, auth.state.message, auth.state.tone], ['signed-in', 'Password updated.', 'success']);
+});
+
+test('an expired link or a cancelled sign-in never hides a session that is still active', async () => {
+  for (const [query, message] of [['error=access_denied&error_code=otp_expired', /expired/], ['error=access_denied', /was cancelled/]]) {
+    const where = place('https://app.example/auth.html?' + query);
+    const s = await createAuth({ config, sdk: fakeSdk({ getSession: { data: { session }, error: null } }), storage: memory(), ...where }).start();
+    assert.equal(s.status, 'signed-in'); assert.equal(s.user.email, 'ada@example.com');
+    assert.match(s.message, message); assert.equal(s.tone, 'error');
+    assert.deepEqual(where.replaced, ['/auth.html']);
+  }
 });
 
 test('expired sessions, password recovery and sign-up verification change state honestly', async () => {

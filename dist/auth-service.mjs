@@ -57,7 +57,7 @@ const user = (u) => (u ? { id: u.id, email: u.email ?? '', user_metadata: u.user
 
 export function createAuth({ config, sdk, storage = globalThis.localStorage, location = globalThis.location,
   history = globalThis.history } = {}) {
-  let state = { status: config?.enabled ? 'loading' : 'disabled', user: null, message: '', reason: config?.enabled ? '' : config?.reason ?? 'missing' };
+  let state = { status: config?.enabled ? 'loading' : 'disabled', user: null, message: '', tone: 'info', reason: config?.enabled ? '' : config?.reason ?? 'missing' };
   const listeners = new Set();
   const set = (next) => {
     state = { ...state, ...next };
@@ -109,27 +109,29 @@ export function createAuth({ config, sdk, storage = globalThis.localStorage, loc
           // mid sign-out; signOut() then sets one final state with an honest message.
           if (signingOut) return;
           const expired = state.status === 'signed-in';
-          return set({ status: 'signed-out', user: null, message: expired ? 'Your session has ended. Sign in again.' : state.message });
+          return set({ status: 'signed-out', user: null, ...(expired && { message: 'Your session has ended. Sign in again.', tone: 'error' }) });
         }
+        // A new sign-in clears whatever the page said before; a token refresh keeps the current message.
         if (session?.user && state.status !== 'recovery' && state.status !== 'loading')
-          set({ status: 'signed-in', user: user(session.user) });
+          set({ status: 'signed-in', user: user(session.user), ...(state.status !== 'signed-in' && { message: '' }) });
       });
       const { data, error } = await client.auth.getSession();
       cleanUrl();
       if (state.status === 'recovery') return state;
-      if (failure) return set({ status: 'signed-out', user: null, message: authMessage(failure) });
-      if (error) return set({ status: 'signed-out', user: null, message: authMessage(error) });
-      if (data?.session?.user) return set({ status: 'signed-in', user: user(data.session.user), message: '' });
+      const problem = authMessage(failure ?? error);
+      // An expired link or a cancelled Google sign-in does not end a session that is already here.
+      if (data?.session?.user) return set({ status: 'signed-in', user: user(data.session.user), message: problem, tone: 'error' });
       return set({
         status: 'signed-out',
         user: null,
-        message: returning
+        tone: 'error',
+        message: problem || (returning
           ? 'This link could not sign you in on this browser. If you confirmed your email, sign in now. For a password reset, open the link in the browser you used to request it.'
-          : '',
+          : ''),
       });
     } catch (error) {
       cleanUrl();
-      return set({ status: 'error', user: null, message: authMessage(error) });
+      return set({ status: 'error', user: null, message: authMessage(error), tone: 'error' });
     }
   }
 
@@ -167,7 +169,7 @@ export function createAuth({ config, sdk, storage = globalThis.localStorage, loc
     }),
     updatePassword: (password) => attempt(async () => {
       const { data, error } = await client.auth.updateUser({ password });
-      if (!error) set({ status: 'signed-in', user: user(data?.user) ?? state.user, message: 'Password updated.' });
+      if (!error) set({ status: 'signed-in', user: user(data?.user) ?? state.user, message: 'Password updated.', tone: 'success' });
       return outcome(error);
     }),
     // Signs out this device. If Supabase cannot be reached (or the SDK fails), the local session is
@@ -183,12 +185,12 @@ export function createAuth({ config, sdk, storage = globalThis.localStorage, loc
         signingOut = false;
       }
       if (!failed) {
-        set({ status: 'signed-out', user: null, message: 'You are signed out.' });
+        set({ status: 'signed-out', user: null, message: 'You are signed out.', tone: 'success' });
         return { ok: true };
       }
       try { client.auth.stopAutoRefresh?.(); } catch { /* the local session is cleared below regardless */ }
       clearLocalSession();
-      set({ status: 'signed-out', user: null,
+      set({ status: 'signed-out', user: null, tone: 'success',
         message: 'Signed out on this device. The sign-in service could not be reached, so the server session will expire on its own.' });
       return { ok: true, partial: true };
     }),

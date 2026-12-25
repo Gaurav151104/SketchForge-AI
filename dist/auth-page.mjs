@@ -237,11 +237,10 @@ function render(s) {
     if ((justSignedIn || arrivedWithCode) && !s.message) return location.replace(next);
     $('signed-in-email').textContent = s.user?.email || 'your account';
     show('view-signed-in', 'You are signed in', 'Your projects stay in this browser and are not uploaded.');
-    if (s.message) say(s.message, 'success');
-    return;
+    return say(s.message, s.tone);
   }
   if (['view-signed-in', 'view-recovery', 'view-disabled'].includes(current)) setMode('sign-in');
-  if (s.message) say(s.message, /signed out/i.test(s.message) ? 'success' : 'error');
+  if (s.message) say(s.message, s.tone);
 }
 
 setMode('sign-in');

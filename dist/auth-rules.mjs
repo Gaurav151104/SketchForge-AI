@@ -95,6 +95,7 @@ export function authMessage(error) {
   if (code === 'signup_disabled') return 'New accounts are not open at the moment.';
   if (code === 'email_provider_disabled' || /provider is not enabled|unsupported provider/.test(text))
     return 'This sign-in method is not enabled yet.';
+  if (code === 'access_denied') return 'Sign-in was cancelled. You can try again or continue as guest.';
   if (code === 'validation_failed' || status === 400 || status === 422) return 'Check the details you entered and try again.';
   return 'Something went wrong. Please try again.';
 }
@@ -129,9 +130,10 @@ export function callbackError(href) {
     const url = new URL(href);
     const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
     const get = (k) => url.searchParams.get(k) ?? hash.get(k);
-    const code = get('error_code') || get('error');
-    if (!code) return null;
-    return { code: get('error_code') || '', status: 400, message: get('error_description') || get('error') || '' };
+    const error = get('error');
+    if (!error && !get('error_code')) return null;
+    // access_denied without a more specific code means the person cancelled at Google.
+    return { code: get('error_code') || (error === 'access_denied' ? error : ''), message: get('error_description') || error || '' };
   } catch {
     return null;
   }
