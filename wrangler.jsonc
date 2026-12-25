@@ -17,6 +17,10 @@
     "LIMIT_GLOBAL_DAY": "60",
     "LIMIT_OWNER_DAY": "60",
     // Turnstile widget site key (public). The secret is a Worker secret: TURNSTILE_SECRET.
+    // Optional Supabase Auth (docs/AUTH_SETUP.md). Publishable values only: never a secret or service-role key.
+    // Empty means accounts are off and the CSP is unchanged.
+    "SUPABASE_URL": "",
+    "SUPABASE_PUBLISHABLE_KEY": "",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAG_cbXkFzs82HUFi"
   },
   "observability": { "enabled": false }

@@ -1,0 +1,84 @@
+/* Studio account control: initials avatar and a small menu, in the studio's ink and orange. */
+.account {
+  position: relative;
+}
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: #fff;
+  font: 700 0.85rem/1 Inter, Arial, sans-serif;
+  letter-spacing: 0.02em;
+  transition: box-shadow 0.2s;
+}
+.avatar:hover,
+.avatar[aria-expanded='true'] {
+  box-shadow: 0 0 0 3px rgba(250, 84, 31, 0.35);
+}
+.account-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 5;
+  width: min(280px, calc(100vw - 24px));
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(25, 25, 23, 0.14);
+  animation: menu-in 0.16s ease-out both;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+.account-who {
+  display: grid;
+  font-size: 0.8rem;
+}
+.account-who strong {
+  color: var(--ink);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.account-note {
+  font-size: 0.8rem;
+}
+.account-menu [role='menuitem'] {
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+.account-menu [role='menuitem']:hover,
+.account-menu [role='menuitem']:focus-visible {
+  border-color: var(--ink);
+}
+#sign-in svg {
+  width: 20px;
+  height: 20px;
+}
+@media (max-width: 570px) {
+  #sign-in span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .avatar {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-menu {
+    animation: none;
+  }
+}

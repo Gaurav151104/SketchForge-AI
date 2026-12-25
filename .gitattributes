@@ -1,0 +1,2 @@
+# Vendored files are pinned by an integrity hash: never rewrite their line endings.
+dist/vendor/** -text
