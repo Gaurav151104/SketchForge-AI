@@ -9,7 +9,9 @@
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="material-lab.css" />
     <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="account.css" />
     <script type="module" src="studio.mjs"></script>
+    <script type="module" src="account-menu.mjs"></script>
   </head>
   <body>
     <header>
@@ -23,6 +25,19 @@
         <button id="export" class="pill dark">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>Export PNG
         </button>
+        <a id="sign-in" class="bare" href="auth.html?next=studio.html" hidden aria-label="Sign in">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg><span>Sign in</span>
+        </a>
+        <div class="account" id="account" hidden>
+          <button id="account-button" class="avatar" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account menu">
+            <span id="account-initials" aria-hidden="true"></span>
+          </button>
+          <div id="account-menu" class="account-menu" role="menu" aria-labelledby="account-button" hidden>
+            <p class="account-who"><span>Signed in as</span><strong id="account-email"></strong></p>
+            <p class="account-note">Projects stay in this browser. Nothing is uploaded.</p>
+            <button type="button" role="menuitem" id="account-sign-out">Sign out</button>
+          </div>
+        </div>
       </div>
     </header>
     <main>
