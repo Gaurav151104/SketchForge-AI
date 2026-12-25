@@ -1,3 +1,4 @@
+import { pixelDifference } from './pixel-difference.mjs';
 import { cleanupPanel } from './cleanup.mjs';
 import { generatePanel } from './generation-panel.mjs';
 import { designs } from './catalog.mjs';
@@ -88,7 +89,48 @@ async function canSwitch() {
   );
 }
 
+// The diagnostic belongs to one comparison only. Never draw into doc.image
+// or read back canvas pixels (which can lose RGB information at low alpha).
+const diffButton = $('#show-differences');
+const diffMap = $('#difference-map');
+const diffStats = $('#difference-stats');
+
+function clearDifference() {
+  diffButton.hidden = diffMap.hidden = diffStats.hidden = true;
+  diffButton.setAttribute('aria-pressed', 'false');
+  diffButton.onclick = null;
+  if (diffMap.width) diffMap.width = 0;
+  diffStats.replaceChildren();
+}
+
+function prepareDifference(a, b) {
+  clearDifference();
+  diffButton.hidden = false;
+  diffButton.onclick = () => {
+    const show = diffMap.hidden;
+    if (show && !diffMap.width) {
+      const { data, total, changed, unchanged, percent } = pixelDifference(a, b);
+      diffMap.width = a.width;
+      diffMap.height = a.height;
+      diffMap.getContext('2d').putImageData(new ImageData(data, a.width, a.height), 0, 0);
+      for (const [name, value] of [
+        ['Total', total.toLocaleString('en-US')],
+        ['Changed', changed.toLocaleString('en-US')],
+        ['Unchanged', unchanged.toLocaleString('en-US')],
+        ['Difference', percent.toFixed(2) + '%'],
+      ]) {
+        const item = document.createElement('span');
+        item.textContent = name + ': ' + value;
+        diffStats.append(item);
+      }
+    }
+    diffMap.hidden = diffStats.hidden = !show;
+    diffButton.setAttribute('aria-pressed', String(show));
+  };
+}
+
 function stopCompare() {
+  clearDifference();
   $('#compare').hidden = true;
   $('#toggle').setAttribute('aria-pressed', 'false');
   $('#mask').hidden = false;
@@ -212,6 +254,7 @@ $('#open-lab').onclick = () => {
 
 function compare(a, b, left = 'Before', right = 'After') {
   view.reset();
+  prepareDifference(a, b);
   $('#before').getContext('2d').putImageData(a, 0, 0);
   $('#after').getContext('2d').putImageData(b, 0, 0);
   $('#left-label').textContent = left;

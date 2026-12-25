@@ -1052,3 +1052,45 @@ dialog p,
 
 /* Cloudflare Turnstile appears here only when it needs a click. */
 .gen-turnstile:not(:empty) { margin: 8px 0; min-height: 65px; }
+
+/* Keep the original split and its slider position intact underneath. */
+#compare:has(#difference-map:not([hidden])) > :not(#difference-map) {
+  display: none;
+}
+.status:has(#show-differences:not([hidden])) {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.status:has(#show-differences:not([hidden])) #hint {
+  display: none;
+}
+#show-differences {
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  font-weight: 700;
+  color: var(--ink);
+}
+#show-differences[aria-pressed="true"] {
+  background: var(--orange);
+}
+#difference-stats {
+  order: 1;
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(137px, 1fr));
+  gap: 2px 6px;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+/* Let the workspace grow instead of clipping the bottom of the canvas. */
+@media (min-width: 791px) {
+  .workspace:has(#difference-stats:not([hidden])) {
+    height: auto;
+    min-height: max(510px, calc(100svh - 64px));
+  }
+}

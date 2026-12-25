@@ -94,6 +94,7 @@
             <div id="compare" hidden>
               <canvas id="before" width="1200" height="800"></canvas>
               <canvas id="after" width="1200" height="800"></canvas>
+              <canvas id="difference-map" hidden width="0" height="0" aria-label="Orange pixels changed. Gray pixels are unchanged."></canvas>
               <div class="divider"></div>
               <span id="left-label">Before</span><span id="right-label">After</span>
               <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
@@ -115,6 +116,9 @@
         </div>
         <div class="status">
           <span id="hint" role="status">Draw a closed outline, then choose a material.</span>
+          <button id="show-differences" hidden type="button" aria-pressed="false"
+            aria-controls="difference-map difference-stats">Show differences</button>
+          <output id="difference-stats" aria-label="Pixel counts and percentage changed" hidden aria-live="polite"></output>
           <button id="toggle" disabled aria-pressed="false" class="bare">
             <svg viewBox="0 0 24 24">
               <path
