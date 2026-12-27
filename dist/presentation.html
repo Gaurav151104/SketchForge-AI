@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'">
+  <title>Presentation board — SketchForge AI</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="presentation.css">
+  <script type="module" src="presentation.mjs"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="assets/mark.svg" alt="">SketchForge<sup>AI</sup></a>
+    <h1>Presentation board</h1>
+    <button id="reset" class="bare">Reset</button>
+    <button id="export" class="pill dark" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export PNG
+    </button>
+  </header>
+  <main>
+    <section aria-label="Board preview" class="stage">
+      <div class="bar">
+        <span class="tag">Live preview</span>
+        <select id="format" aria-label="Output size">
+          <option value="wide">Landscape · 1920 × 1080</option>
+          <option value="social">Social · 1080 × 1350</option>
+          <option value="large">4K · 3840 × 2160</option>
+          <option value="print">A4 · 2480 × 3508</option>
+        </select>
+        <button id="print" class="bare" disabled>Print</button>
+      </div>
+      <div class="sheet"><canvas id="board" role="img" aria-label="Design presentation"></canvas></div>
+      <div class="foot">
+        <p role="status" id="status">Add all three images to export.</p>
+        <button id="example" class="bare">Load example ↗</button>
+      </div>
+      <div id="palette" aria-label="Final image colours"></div>
+    </section>
+    <aside aria-label="Edit board">
+      <fieldset>
+        <legend>Layout</legend>
+        <div class="layouts">
+          <label><input type="radio" name="layout" value="comparison" aria-label="Horizontal comparison">
+            <svg viewBox="0 0 60 32"><path d="M2 4h16v24H2zM22 4h16v24H22zM42 4h16v24H42z"/></svg>Comparison</label>
+          <label><input type="radio" name="layout" value="editorial" checked aria-label="Editorial presentation">
+            <svg viewBox="0 0 60 32"><path d="M2 3h19v11H2zM2 18h19v11H2zM25 3h33v26H25z"/></svg>Editorial</label>
+          <label><input type="radio" name="layout" value="showcase" aria-label="Product showcase">
+            <svg viewBox="0 0 60 32"><path d="M2 3h56v17H2zM2 23h26v6H2zM32 23h26v6H32z"/></svg>Showcase</label>
+        </div>
+      </fieldset>
+      <section>
+        <h2>Process images</h2>
+        <p>Drop or choose JPG, PNG or WebP · 15 MB each</p>
+        <div id="slots"></div>
+      </section>
+      <section id="fields">
+        <h2>Project details</h2>
+        <label>Project title<input id="title" maxlength="48" placeholder="Untitled project"></label>
+        <label>Designer name<input id="designer" maxlength="52" placeholder="Your name"></label>
+        <label>Product category<input id="category" maxlength="36" placeholder="e.g. Footwear"></label>
+        <label>Design description<textarea id="description" maxlength="180" rows="3"></textarea></label>
+        <label>Materials and colours<textarea id="materials" maxlength="90" rows="2"></textarea></label>
+      </section>
+      <p>Local only. Download before leaving this page.</p>
+    </aside>
+  </main>
+</body>
+</html>
