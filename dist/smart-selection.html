@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Magic Select — SketchForge AI</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="smart-selection.css">
+  <script type="module" src="smart-selection.mjs"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="assets/mark.svg" alt="">SketchForge<sup>AI</sup></a>
+    <h1>Magic Select</h1>
+    <button id="upload" class="bare">Open image</button>
+    <input type="file" id="file" hidden accept="image/png,image/jpeg,image/webp">
+    <button id="export" class="pill dark" disabled>Export mask ↓</button>
+  </header>
+  <main>
+    <section class="desk" aria-label="Selection canvas">
+      <div class="bar">
+        <strong id="name">Loading gallery…</strong>
+        <button id="undo" disabled>↶ Undo</button>
+        <button id="redo" disabled>↷ Redo</button>
+        <button id="reset">Reset</button>
+      </div>
+      <div class="paper">
+        <canvas width="1200" height="800" id="view" tabindex="0" aria-label="Product image. Use arrow keys to aim, Shift for larger steps, Enter to apply." aria-describedby="hint"></canvas>
+      </div>
+      <div class="compare">
+        <label for="split">Original</label>
+        <input id="split" type="range" min="0" max="100" value="0" aria-label="Reveal original image from left">
+        <span>Selection</span>
+      </div>
+      <div class="gallery" aria-label="Gallery examples"></div>
+    </section>
+    <aside>
+      <span class="tag">Mask tools</span>
+      <fieldset id="tools">
+        <legend>Refine selection</legend>
+        <label><input type="radio" name="tool" value="new" checked>New region</label>
+        <label><input type="radio" name="tool" value="positive">+ Include point</label>
+        <label><input type="radio" name="tool" value="negative">− Exclude point</label>
+        <label><input type="radio" name="tool" value="add">Add region</label>
+        <label><input type="radio" name="tool" value="subtract">Subtract region</label>
+        <label><input type="radio" name="tool" value="paint">Brush +</label>
+        <label><input type="radio" name="tool" value="erase">Brush −</label>
+      </fieldset>
+      <p id="hint">Click a component to start.</p>
+      <label class="setting">Sensitivity <output id="level">50</output>
+        <input id="sensitivity" type="range" min="0" max="100" value="50">
+      </label>
+      <label class="setting">Brush diameter <output id="diameter">24 px</output>
+        <input id="size" type="range" min="1" max="120" value="24">
+      </label>
+      <div class="report">
+        <span class="tag">Coverage</span>
+        <strong id="coverage">0%</strong>
+        <p id="pixels"></p>
+        <p id="status" role="status"></p>
+        <p id="warning" role="alert"></p>
+      </div>
+      <p>Local processing · No uploads</p>
+      <p>Colour, texture and edge matching. Inspect the blue area before exporting.</p>
+    </aside>
+  </main>
+</body>
+</html>
