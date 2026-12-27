@@ -1,6 +1,8 @@
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-// Fulfill static assets directly from this checkout. No server or provider is needed.
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+// Use a dedicated local server with accounts disabled. No external providers are needed.
 const port = 4865;
 const url = 'http://127.0.0.1:' + port + '/studio.html';
 
@@ -9,7 +11,13 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
     headless: true, args: ['--disable-gpu'],
   });
+  const server = spawn(process.execPath, [require.resolve('./start.mjs')], {
+    env: { ...process.env, PORT: String(port), SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   try {
+    const ready = await once(server.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+    assert.match(String(ready[0]), /SketchForge running/);
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, hasTouch: true });
     const errors = [];
     page.on('pageerror', (e) => {
@@ -24,13 +32,8 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     const serveStudio = async (route) => {
       const u = new URL(route.request().url());
       if (u.origin !== new URL(url).origin) return route.abort();
-      // Match the local server when optional Supabase settings are absent.
-      if (u.pathname === '/api/auth/config') {
-        return route.fulfill({ json: { enabled: false, reason: 'missing' } });
-      }
       if (u.pathname.startsWith('/vendor/supabase-js-')) sdkRequests.push(u.pathname);
-      const path = require('node:path').join(__dirname, '..', 'dist', u.pathname);
-      return route.fulfill({ path, ...(path.endsWith('.mjs') ? { contentType: 'text/javascript' } : {}) });
+      return route.continue();
     };
     await page.route('**/*', serveStudio);
     const guestConfig = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/auth/config');
@@ -38,7 +41,8 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     assert.equal((await guestConfig).status(), 200);
     assert.equal(await page.isVisible('#sign-in'), false);
     assert.equal(await page.isVisible('#account'), false);
-    await page.waitForSelector('#examples button');
+    await page.waitForSelector('#examples button', { state: 'attached' });
+    await page.waitForFunction(() => document.querySelector('#name').textContent === 'Aero Runner');
     await page.waitForFunction(() => !document.querySelector('main').inert);
     await page.setViewportSize({ width: 375, height: 812 });
     const click = (selector) => page.locator(selector).click();
@@ -533,6 +537,7 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     assert.deepEqual(sdkRequests, [], 'Guest Studio must not request the Supabase SDK');
     assert.equal(errors.length, 0);
   } finally {
+    server.kill();
     await browser.close();
   }
 })().catch((e) => {
