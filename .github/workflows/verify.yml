@@ -34,3 +34,36 @@ jobs:
       - name: Check types and test the local API
         working-directory: backend
         run: npm run check
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PROVIDER: mock
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare browser checks with runner Chrome
+        id: setup
+        run: |
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          npm install --ignore-scripts --no-save --package-lock=false --no-audit --no-fund playwright-core@1.56.1
+          npm ci --prefix backend --no-audit --no-fund
+      - name: Test Studio, comparisons, exports and backups
+        run: node scripts/check-studio.cjs
+      - name: Exercise guest Studio with the mock server
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          node scripts/start.mjs &
+          studio=$!
+          (cd backend && exec node src/index.ts) &
+          api=$!
+          trap 'kill "$studio" "$api" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/api/auth/config
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/api/status
+          node tests/check-integration.cjs
