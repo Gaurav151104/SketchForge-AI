@@ -219,8 +219,8 @@ unchanged. `scripts/check-demo.mjs` asserts this.
       email has been used yet.
 
 **Remaining**
-- [ ] Owner: add accounts to the Privacy Policy before turning them on. It should cover the email address, the
-      Google profile name, Supabase as the processor and how to have an account deleted.
+- [ ] Owner: review the optional sign-in disclosure in the Privacy Policy and add a private contact method
+      and process for requesting account deletion before enabling accounts. Never collect requests in public issues.
 - [ ] Owner: create the Supabase project and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (sections 1–2).
 - [ ] Owner: create the Google OAuth client and enable the provider (section 4).
 - [ ] Owner: configure custom SMTP before public sign-ups.

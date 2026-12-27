@@ -12,6 +12,25 @@ export function combine(base, stroke, mode) {
 
 export const invert = (mask) => mask.map((v) => (v ? 0 : 255));
 
+// Counts the binary mask against the real canvas size. Any non-zero value is selected.
+export function coverage(mask, width, height) {
+  const total = width * height;
+  if (!Number.isInteger(total) || total <= 0 || mask.length !== total) throw Error('Invalid selection size.');
+  let selected = 0;
+  for (let i = 0; i < total; i++) if (mask[i]) selected++;
+  return { selected, protected: total - selected, total, ratio: selected / total };
+}
+
+// Never shows 0% for a tiny selection or 100% for one that leaves pixels protected.
+export function coverageLabel({ selected, total }) {
+  if (!selected) return '0%';
+  if (selected === total) return '100%';
+  const percent = (100 * selected) / total;
+  if (percent < 0.1) return '<0.1%';
+  if (percent > 99.9) return '>99.9%';
+  return percent.toFixed(1) + '%';
+}
+
 // Two-pass chamfer distance to the nearest unselected pixel, in document pixels.
 // Image borders are not selection boundaries. Even a one-pixel selection stays editable.
 export function feather(mask, w, h, radius) {

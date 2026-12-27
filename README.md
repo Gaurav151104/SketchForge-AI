@@ -20,6 +20,12 @@ Try changing the sneaker’s orange heel to blue. This works in a browser withou
 4. Drag **Compare** to check the heel against the original. Press **V** to save a version.
 5. Choose **Export PNG** for a finished image. Choose **Projects → Back up** for an editable project you can move to another browser.
 
+### Check the edit
+
+- **Selection → Coverage** shows how many pixels the mask includes before feathering. Selected and protected counts add up to 960,000.
+- **Compare → Show differences** highlights changed pixels in orange. Gray pixels are unchanged. You can also compare two saved versions. A pixel counts once if any RGBA channel differs. Selected pixels that stayed the same do not count as changes.
+- **Export PNG** saves the artwork without the difference map. To check a single edit, compare the versions immediately before and after it.
+
 ## From your own sketch to a product
 
 1. **Draw or upload.** Open [a new canvas](https://sketchforge-studio-preview.gauravnalavade6042.workers.dev/studio.html?new=1). Draw with **P**, choose **Import** for a PNG, JPEG or WebP, or start with **Try a lamp outline**.
@@ -64,7 +70,11 @@ flowchart TD
   K -->|Accept| L["Canvas and version history"]
   L --> M["IndexedDB · browser projects"]
   L --> N["PNG or editable backup"]
+  L --> O["Read-only pixel comparison"]
+  B -. Optional sign-in .-> P["Supabase Auth"]
 ```
+
+**Accounts are optional and disabled by default.** [Supabase setup and testing](docs/AUTH_SETUP.md) covers email, Google and recovery. Signing in does not move projects out of the browser or change AI permissions or usage limits.
 
 ### What we built
 
