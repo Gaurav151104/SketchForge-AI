@@ -109,6 +109,34 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await runImage('#image', source);
     assert.deepEqual(await pixels('#canvas'), [17, 34, 51, 255]);
     await click('[data-panel=exchange]');
+    const [boardPage] = await Promise.all([
+      page.context().waitForEvent('page', { timeout: 10000 }),
+      click('#exchange a[href="presentation.html"]'),
+    ]);
+    try {
+      boardPage.setDefaultTimeout(10000);
+      boardPage.on('pageerror', e => errors.push(e));
+      await boardPage.waitForURL(new URL('presentation.html', url).href);
+      assert.equal(await boardPage.evaluate(() => window.opener), null);
+      assert.ok(await boardPage.isDisabled('#export'));
+      await boardPage.click('#example');
+      await boardPage.waitForSelector('#export:enabled');
+      assert.equal(await boardPage.inputValue('#title'), 'Aero Runner');
+      assert.match(await boardPage.textContent('#palette'), /#[a-f0-9]{6}/i);
+      for (const width of [320, 768, 1366]) {
+        await boardPage.setViewportSize({ width, height: 800 });
+        assert.ok(await boardPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await boardPage.selectOption('#format', 'social');
+      const download = boardPage.waitForEvent('download');
+      await boardPage.click('#export');
+      const pngBytes = await require('node:fs/promises').readFile(await (await download).path());
+      assert.deepEqual([pngBytes.readUInt32BE(16), pngBytes.readUInt32BE(20)], [1080, 1350]);
+    } finally {
+      await boardPage.close();
+    }
+    assert.deepEqual(await pixels('#canvas'), [17, 34, 51, 255]);
+    console.log('OK Studio to Presentation Board, local example, palette, responsive widths and social PNG');
     assert.deepEqual(await getPNG('#upload-file'), source);
     const original = await getPNG('#original-png');
     assert.equal(original.readUInt32BE(16), 1200);

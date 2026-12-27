@@ -1,0 +1,105 @@
+header, .bar, .foot, .slot, #palette {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+header { padding: 14px 3%; border-bottom: 1px solid var(--line); }
+h1 { font-size: 1.15rem; margin-right: auto; padding-left: 18px; border-left: 1px solid var(--line); letter-spacing: -.04em; }
+header .pill { height: 42px; padding: 0 18px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 350px; background: #edede9; }
+.stage {
+  padding: 24px 4%;
+  background: radial-gradient(#d5d4ce .75px, transparent .85px) 0 0 / 15px 15px;
+  height: calc(100dvh - 71px);
+  min-height: 530px;
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 20px;
+}
+.bar, .foot { justify-content: space-between; flex-wrap: wrap; }
+.bar .tag { margin-right: auto; }
+.sheet { min-height: 0; display: grid; place-items: center; grid-template: 100% / 100%; }
+#board {
+  max-height: 100%;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  box-shadow: 0 14px 32px #26251e1c, 0 0 0 1px #19191712;
+}
+#palette { justify-content: center; gap: 2px; font: .78rem var(--mono); }
+#palette:empty { display: none; }
+#palette span { flex: 1; text-align: center; }
+#palette canvas { display: block; width: 100%; height: 24px; margin-bottom: 6px; border: 1px solid #0001; }
+aside { background: var(--paper); border-left: 1px solid var(--line); padding: 24px; }
+fieldset, aside section { padding: 0 0 22px; margin: 0 0 22px; border: 0; border-bottom: 1px solid var(--line); min-width: 0; }
+legend, h2 { font: 700 1.2rem/1.2 Display, sans-serif; letter-spacing: -.05em; margin-bottom: 8px; }
+p { color: var(--muted); font-size: .8rem; }
+#status[data-error] { color: #962900; font-weight: bold; }
+.layouts { display: flex; gap: 6px; }
+.layouts label {
+  position: relative;
+  flex: 1;
+  padding: 10px 0;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .74rem;
+}
+.layouts input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.layouts svg { display: block; width: 50px; margin: 0 auto 6px; fill: #777771; }
+.layouts label:has(:checked) { background: #ffebe0; border-color: var(--orange); font-weight: bold; }
+.layouts :checked + svg { fill: var(--orange); }
+.layouts label:has(:focus-visible) { outline: 3px solid #177cd1; }
+.slot {
+  margin-top: 10px;
+  width: 100%;
+  gap: 10px;
+  text-align: left;
+  padding: 6px 12px 6px 6px;
+  border: 1px dashed #aaa9a4;
+  border-radius: 8px;
+  font-size: .85rem;
+  font-weight: bold;
+}
+.slot canvas { width: 52px; background: #edece7; border-radius: 4px; }
+.slot::after { content: '+'; margin-left: auto; font-size: 20px; }
+.slot.filled { border-style: solid; }
+.slot.filled::after { content: '↻'; }
+.slot:hover, .slot.over, .layouts label:hover { border-color: var(--orange); background: #fff3ec; }
+#fields label { display: block; margin-top: 12px; font-size: .8rem; font-weight: bold; }
+#fields input, textarea, select {
+  background: white;
+  border: 1px solid #c6c5c0;
+  border-radius: 6px;
+  padding: 9px;
+  font-size: .87rem;
+  font-weight: 400;
+}
+#fields input, textarea { display: block; margin-top: 4px; width: 100%; resize: vertical; }
+@media (max-width: 900px) {
+  main { display: block; }
+  .stage { height: auto; position: static; grid-template-rows: auto; min-height: 0; gap: 14px; }
+  .sheet { grid-template: auto / 100%; }
+  #board { max-height: 60vh; }
+  aside { padding: 20px 5%; border: 0; }
+  .bar, .foot { gap: 8px; }
+}
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; gap: 10px; padding: 12px 4%; }
+  .brand { font-size: 1.05rem; margin-right: auto; }
+  header .pill { font-size: .8rem; padding: 0 10px; }
+  header svg { display: none; }
+  h1 { order: 1; width: 100%; padding: 0; border: 0; }
+  .bar .tag { width: 100%; }
+  #palette { font-size: .64rem; }
+  .layouts label { font-size: .69rem; }
+}
+@page { margin: 0; }
+@media print {
+  header, aside, .bar, .foot, #palette { display: none; }
+  main, .stage, .sheet { display: block; position: static; background: white; height: auto; padding: 0; min-height: 0; }
+  #board { display: block; margin: auto; width: 100%; height: 99vh; max-height: none; object-fit: contain; box-shadow: none; }
+}

@@ -39,6 +39,10 @@ Try changing the sneaker’s orange heel to blue. This works in a browser withou
 | Generate | Side view of a white mesh running shoe on a plain studio background. Preserve the drawn profile, panel lines and sole thickness. |
 | Edit | Turn the rubber sole bright orange. Keep its tread, shadow and position. Leave the upper and laces unchanged. |
 
+## Present a design
+
+Open **Exchange → Open Presentation Board** in Studio. The board opens in a new tab. Add three exported images from your design process or choose **Load example** to try Aero Runner without using AI. Select a layout and export a PNG before closing the tab. Boards are temporary and separate from saved Studio projects. [Layouts, image limits and printing](docs/PRESENTATION.md)
+
 ## Choose a mode
 
 | Mode | What happens | Access |
