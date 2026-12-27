@@ -1,4 +1,5 @@
-import { prepareSteps, selectSteps } from './smart-selection-engine.mjs';
+import { prepareSteps } from './smart-selection-engine.mjs';
+import { runSteps } from './smart-selection-run.mjs';
 
 // One client per immutable image revision. Only the latest job may resolve.
 export function createSelector(image) {
@@ -41,7 +42,7 @@ export function createSelector(image) {
         if (active !== job) return;
         features = next;
       }
-      const result = await drain(selectSteps(features, options), job);
+      const result = await drain(runSteps(features, options), job);
       finish(job, { result, ms: performance.now()-start });
     } catch (error) {
       finish(job, { error: error.message });
