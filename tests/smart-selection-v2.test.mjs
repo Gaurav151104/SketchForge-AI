@@ -89,3 +89,44 @@ test('benchmark checks both sides of the contour and leakage denominator',()=>{
   truth[1203]=guess[1203]=guess[1210]=255;
   assert.deepEqual(metrics(guess,truth),[.5,2/3,.5]);
 });
+
+import { outline, thumbnailPixels } from '../dist/smart-selection-review.mjs';
+import { Worker } from 'node:worker_threads';
+import { once } from 'node:events';
+
+test('preview keeps both sides of a hole, with no border row wrap or source mutation',()=>{
+  const f=scene(()=>105,7,7);
+  const mask=new Uint8Array(49).fill(255);
+  mask[24]=0;
+  const pixels=outline(mask,7,7);
+  assert.deepEqual([...pixels.slice(96,100)],[255,255,255,255]);
+  assert.deepEqual([...pixels.slice(92,96)],[250,84,31,255]);
+  assert.equal(pixels[4*8+3],0);
+  const thumb=thumbnailPixels(f,mask,7,7);
+  assert.equal(thumb[96],105);
+  assert.ok(thumb[94]>105);
+  assert.equal(mask[24],0);
+  assert.equal(f.data[94],105);
+});
+
+test('real worker transfers two proposals and reuses features across versions',async t=>{
+  const url=new URL('../dist/smart-selection-worker.mjs',import.meta.url);
+  const code=`
+    import { parentPort } from 'node:worker_threads';
+    globalThis.self={postMessage:(msg,list)=>parentPort.postMessage(msg,list)};
+    await import(${JSON.stringify(url.href)});
+    parentPort.on('message',data=>self.onmessage({data}));
+  `;
+  const worker=new Worker(new URL('data:text/javascript,'+encodeURIComponent(code)));
+  t.after(()=>worker.terminate());
+  const f=scene((x,y)=>x>20 && x<45 && y>15 && y<60 ? 80:170);
+  const {data,width,height}=f;
+  worker.postMessage({image:{data,width,height},options:{...options,version:2,compare:true}});
+  const [{result}]=await once(worker,'message');
+  assert.deepEqual(result.mask,selectV2(f,options).mask);
+  assert.deepEqual(result.baseline,select(f,options));
+  assert.notEqual(result.mask.buffer,result.baseline.mask.buffer);
+  worker.postMessage({options});
+  const [second]=await once(worker,'message');
+  assert.deepEqual(second.result,result.baseline);
+});

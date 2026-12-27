@@ -26,6 +26,16 @@
         <button id="redo" disabled>↷ Redo</button>
         <button id="reset">Reset</button>
       </div>
+      <div class="viewer bar">
+        <label>View
+          <select id="visual">
+            <option value="fill">Overlay</option>
+            <option value="edge">Boundary</option>
+            <option value="mask">Mask</option>
+          </select>
+        </label>
+        <button id="sheet" disabled>Comparison PNG ↓</button>
+      </div>
       <div class="paper">
         <canvas width="1200" height="800" id="view" tabindex="0" aria-label="Product image. Use arrow keys to aim, Shift for larger steps, Enter to apply." aria-describedby="hint"></canvas>
       </div>
@@ -35,9 +45,20 @@
         <span>Selection</span>
       </div>
       <div class="gallery" aria-label="Gallery examples"></div>
+      <div class="pair" hidden>
+        <button id="v1" aria-pressed="false"><canvas width="360" height="240"></canvas>V1 · <span id="time1"></span></button>
+        <button id="v2" aria-pressed="true"><canvas width="360" height="240"></canvas>V2 · <span id="time2"></span></button>
+      </div>
     </section>
     <aside>
       <span class="tag">Mask tools</span>
+      <label class="setting">Candidate
+        <select id="candidate">
+          <option value="auto">V2 · Auto</option>
+          <option value="edge">V2 · Edges</option>
+          <option value="classic">V1 · Original</option>
+        </select>
+      </label>
       <fieldset id="tools">
         <legend>Refine selection</legend>
         <label><input type="radio" name="tool" value="new" checked>New region</label>
@@ -52,6 +73,9 @@
       <label class="setting">Sensitivity <output id="level">50</output>
         <input id="sensitivity" type="range" min="0" max="100" value="50">
       </label>
+      <label class="setting">V2 inset / expand <output id="inset">0 px</output>
+        <input id="offset" type="range" min="-4" max="4" value="0">
+      </label>
       <label class="setting">Brush diameter <output id="diameter">24 px</output>
         <input id="size" type="range" min="1" max="120" value="24">
       </label>
@@ -63,8 +87,15 @@
         <p id="warning" role="alert"></p>
       </div>
       <p>Local processing · No uploads</p>
-      <p>Colour, texture and edge matching. Inspect the blue area before exporting.</p>
+      <p>Select a thumbnail to use that mask. Inspect edges before exporting. Brush edits finish the comparison.</p>
     </aside>
   </main>
+  <section class="bench" aria-labelledby="bench-title">
+    <span class="tag">Offline evaluation · 1200 × 800</span>
+    <h2 id="bench-title">How the methods compare</h2>
+    <p>Mean component IoU, boundary F1 within 3 px and cached compute time. Higher IoU and F1 are better. Lower time is better.</p>
+    <div id="scores"></div>
+    <p>Gallery illustrations and ellipse stress tests were used for development. The separate test set uses procedural product details. Photo performance remains unverified.</p>
+  </section>
 </body>
 </html>

@@ -12,7 +12,8 @@ header .pill { height: 42px; padding: 0 18px; }
 main { display: grid; grid-template-columns: minmax(0,1fr) 328px; min-height: calc(100dvh - 71px); }
 .desk {
   display: grid;
-  grid-template-rows: auto minmax(240px,1fr) auto auto;
+  grid-template-rows: auto auto minmax(240px,1fr) auto auto auto;
+  align-content: start;
   padding: 18px 4% 24px;
   gap: 16px;
   min-width: 0;
@@ -29,7 +30,7 @@ main { display: grid; grid-template-columns: minmax(0,1fr) 328px; min-height: ca
 }
 .bar button:hover:enabled, .gallery button:hover, fieldset label:hover { border-color: var(--ink); }
 .paper { display: grid; place-items: center; min-width: 0; }
-canvas {
+#view {
   display: block;
   width: min(100%, max(360px, calc(150dvh - 462px)));
   min-width: 0;
@@ -79,7 +80,7 @@ output { font: .8rem var(--mono); }
 @media (max-width: 880px) {
   main { display: block; }
   .desk { grid-template-rows: auto; }
-  canvas { width: 100%; }
+  #view { width: 100%; }
   aside { border: 0; }
 }
 @media (max-width: 600px) {
@@ -93,4 +94,27 @@ output { font: .8rem var(--mono); }
   .gallery button { flex: 1; flex-direction: column; font-size: .72rem; padding: 5px; gap: 4px; }
   .compare input { width: 0; }
   aside { padding: 18px 5%; }
+}
+.viewer { justify-content: space-between; font: 700 .82rem Inter,sans-serif; }
+select { padding: 7px; border: 1px solid #cecdc6; border-radius: 6px; background: var(--paper); }
+.pair { display: flex; gap: 12px; justify-content: center; }
+.pair button {
+  min-width: 0; width: min(42%, 185px); background: var(--paper);
+  border: 2px solid var(--line); border-radius: 8px; padding: 6px;
+  font: .78rem var(--mono);
+}
+.pair canvas { display: block; width: 100%; margin-bottom: 5px; }
+.pair button[aria-pressed=true] { border-color: var(--orange); }
+.bench { background: var(--paper); border-top: 1px solid var(--line); padding: 3% 5%; }
+.bench h2 { font: 700 1.55rem Display,sans-serif; letter-spacing: -.045em; margin: 6px 0; }
+#scores { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,285px),1fr)); gap: 2%; }
+.bench table { margin: 12px 0; border-collapse: collapse; font: .77rem var(--mono); }
+.bench caption { font: 700 .9rem Inter,sans-serif; text-align: left; padding: 8px 0; }
+.bench td, .bench th { text-align: right; padding: 8px 1px; border-top: 1px solid var(--line); }
+.bench tr > :first-child { text-align: left; }
+.bench tr:last-child { color: #962900; font-weight: bold; }
+@media(max-width:880px) {
+  #scores { row-gap: 0; }
+  .viewer { gap: 4px; }
+  .viewer button { padding: 8px 5px; }
 }
