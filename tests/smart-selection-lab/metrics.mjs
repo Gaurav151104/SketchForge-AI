@@ -66,4 +66,3 @@ export function synthetic(kind) {
   }
   return { data, truth };
 }
-
