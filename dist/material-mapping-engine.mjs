@@ -86,7 +86,15 @@ export function* renderSteps(cache,mask,recipe,texture=null,step=1) {
   const pixels=data.slice();
   if(!count||!p.opacity) return pixels;
   yield;
-  const mean=sum/count, weights=feather(mask,w,h,p.feather);
+  // Worker messages clone the mask. Compare actual bytes, not object identity.
+  let same=cache.radius===p.feather && !!cache.previous;
+  for(let i=0;same && i<mask.length;i++) if(mask[i]!==cache.previous[i]) same=false;
+  if(!same) {
+    cache.previous=mask.slice();
+    cache.radius=p.feather;
+    cache.weights=feather(cache.previous,w,h,p.feather);
+  }
+  const mean=sum/count, weights=cache.weights;
   const grain=pattern(p.id), sample=texture && sampler(texture,p);
   const coord=transform(p,w,h), uv=new Float64Array(2), tex=new Float64Array(4);
   const dye=p.color.slice(1).match(/../g).map(v=>parseInt(v,16));
@@ -98,6 +106,7 @@ export function* renderSteps(cache,mask,recipe,texture=null,step=1) {
     for(let x=0;x<w;x+=step) {
       // Shade one visible representative per preview block. Composite only
       // inside the original mask, including at sub-block edges and holes.
+      if(step===1&&!mask[y*w+x]) continue;
       let i=-1;
       for(let b=y;b<Math.min(h,y+step)&&i<0;b++) for(let a=x;a<Math.min(w,x+step);a++) {
         const q=b*w+a;

@@ -59,3 +59,35 @@ test('newest job wins with fallback scheduling',async()=>{
   await Promise.all([run({...job,image,id:1}),run({...job,id:2,step:3})]);
   assert.equal(ids.at(-1),2);
 });
+
+const shapes = {
+  tote: (x,y) => (y>=300 && y<700 && Math.abs(x)<300) ||
+    (y<300 && Math.abs(Math.hypot(x,y-300)-160)<24),
+  car: (x,y) => Math.abs(x)<470 && y>345 && y<570 &&
+    Math.hypot(Math.abs(x)-300,y-565)>95,
+  phone: (x,y) => Math.abs(x)<180 && y>70 && y<730 &&
+    (Math.abs(x)>155 || y<110 || y>690)
+};
+for (const [name,inside] of Object.entries(shapes)) test(name+' synthetic cutouts at studio size',()=>{
+  const width=1200,height=800,n=width*height;
+  const mask=Uint8Array.from({length:n},(_,i)=>inside(i%width-600,Math.floor(i/width))?255:0);
+  const data=new Uint8ClampedArray(4*n);
+  for(let i=0;i<n;i++) data.set([80+i%width/10,115,120,255],4*i);
+  const original=data.slice(), cache=prepare({width,height,data});
+  const texture={width:2,height:1,data:new Uint8ClampedArray([230,70,20,255,50,25,10,180])};
+  const recipe={...defaults('leather'),feather:5};
+  const out=render(cache,mask,recipe,texture);
+  let changed=0;
+  for(let i=0;i<n;i++){
+    const j=4*i;
+    assert.equal(out[j+3],255);
+    if(out[j]!==data[j] || out[j+1]!==data[j+1] || out[j+2]!==data[j+2]){
+      assert.equal(mask[i],255);
+      changed++;
+    }
+  }
+  assert.ok(changed>1000);
+  mask.fill(0,0,n/2);
+  assert.deepEqual(render(cache,mask,recipe,texture),render(prepare({width,height,data}),mask,recipe,texture));
+  assert.deepEqual(data,original);
+});
