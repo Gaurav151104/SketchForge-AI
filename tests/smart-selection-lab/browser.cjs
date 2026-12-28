@@ -39,6 +39,27 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
    const png=require('node:fs').readFileSync(await d.path());
    const dimensions=[png.readUInt32BE(16),png.readUInt32BE(20)];
    assert.deepEqual(dimensions,id==='sheet' ? [1680,1300] : [1200,800]);
+   if(id==='export'){
+     const count=await page.evaluate(async base64=>{
+       const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+       const img=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+       const canvas=document.createElement('canvas');
+       canvas.width=img.width;canvas.height=img.height;
+       const g=canvas.getContext('2d');
+       g.drawImage(img,0,0);img.close();
+       const data=g.getImageData(0,0,canvas.width,canvas.height).data;
+       let white=0;
+       for(let j=0;j<data.length;j+=4){
+         const v=data[j];
+         if((v!==0 && v!==255)||v!==data[j+1]||v!==data[j+2]||data[j+3]!==255)
+           throw Error('Mask PNG contains nonbinary or transparent pixels');
+         if(v) white++;
+       }
+       return white;
+     },png.toString('base64'));
+     assert.ok(count>0 && count<1200*800);
+     assert.equal(count,Number((await page.locator('#pixels').textContent()).split(' of ')[0].replace(/\D/g,'')));
+   }
   }
   for(const tool of ['positive','negative']) {
     await page.check('[value="'+tool+'"]');
