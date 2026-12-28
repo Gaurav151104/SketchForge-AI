@@ -68,4 +68,5 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/api/status
           node tests/check-integration.cjs
           node tests/check-material-mapping.cjs
+          node tests/check-mask-transfer.cjs
           node tests/smart-selection-lab/browser.cjs

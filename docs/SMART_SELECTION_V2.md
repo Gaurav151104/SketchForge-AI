@@ -1,3 +1,5 @@
+> Historical evaluation at ae085a2. See [current accuracy, photo cases and reproduction](SMART_SELECTION_ACCURACY.md) for the updated V2 Auto method. The comparison sheets below show the original run.
+
 # Magic Select V2 · experimental
 
 **Keep V1 available.** V2 improved the development gallery but regressed on a separate procedural test. Neither method reliably found low-contrast components there. There is no evidence yet of a photo accuracy gain. Leave Studio on its existing path.

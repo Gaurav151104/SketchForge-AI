@@ -19,7 +19,8 @@ export function polygon(rings) {
   return mask;
 }
 
-export function boundary(m) {
+export function boundary(m, width=w, height=h) {
+  const w=width,h=height,n=w*h;
   const edge = [], near = new Uint8Array(n);
   for (let i=0; i<n; i++) {
     if (!m[i]) continue;
@@ -33,13 +34,15 @@ export function boundary(m) {
   return { edge, near };
 }
 
-export function metrics(mask, truth) {
+export function metrics(mask, truth, width=w, height=h) {
+  const n=width*height;
+  if(mask.length!==n || truth.length!==n) throw Error('Metric dimension mismatch');
   let tp=0, fp=0, fn=0;
   for (let i=0; i<n; i++) {
     if (mask[i]) truth[i] ? tp++ : fp++;
     else if (truth[i]) fn++;
   }
-  const a = boundary(mask), b = boundary(truth);
+  const a = boundary(mask,width,height), b = boundary(truth,width,height);
   const match = (x,y) => x.edge.filter(p => y.near[p]).length / (x.edge.length || 1);
   const p=match(a,b), r=match(b,a);
   return [tp/(tp+fp+fn), 2*p*r/(p+r || 1), fp/(tp+fp || 1)];

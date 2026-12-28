@@ -5,7 +5,7 @@ import { designs } from './catalog.mjs';
 import { Autosave, storageMessage } from './drafts.mjs';
 import { lastProject, remember, projectLibrary } from './projects.mjs';
 import { canvas, w, h, display, preview, drawing, emptyMask, blank, lamp, study } from './canvas.mjs';
-import { invert, feather, coverage, coverageLabel } from './selection.mjs';
+import { invert, feather, coverage, coverageLabel, binaryMask } from './selection.mjs';
 import { viewport } from './viewport.mjs';
 import { openLab } from './material-lab.mjs';
 import { enclosed } from './engine.mjs';
@@ -40,6 +40,7 @@ function update() {
   for (const id of ['save-part', 'mask-png', 'import-result', 'exchange-mask'])
     $('#' + id).disabled = !selected;
   $('#invert').disabled = doc.empty;
+  $('#import-mask').disabled = busy || doc.empty;
   $('#apply').disabled = busy || doc.empty || (!selected && (selecting() || doc.photo));
   $('#inspect').disabled = $('#generate').disabled = busy || doc.empty;
   $('#open-lab').disabled = $('#apply').disabled;
@@ -445,6 +446,25 @@ for (const [id, kind] of [
     });
 }
 $('#upload-file').onclick = () => download(doc.upload, doc.upload.name);
+$('#import-mask').onclick = () => $('#mask-file').click();
+$('#mask-file').onchange = (event) => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file || doc.empty) return;
+  run(async () => {
+    // Check the PNG signature, IHDR and exact canvas size before decoding.
+    const header = new DataView(await file.slice(0, 24).arrayBuffer());
+    if (file.type !== 'image/png' || header.byteLength < 24 ||
+        header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a ||
+        header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452 ||
+        header.getUint32(16) !== w || header.getUint32(20) !== h)
+      throw Error('Choose a ' + w + ' × ' + h + ' PNG mask.');
+    const mask = binaryMask(await readImage(file, w, h, true), w, h);
+    commit({ mask });
+    setTool('mask');
+    hint('Mask imported. Check the blue area before applying an edit.');
+  });
+};
 $('#import-result').onclick = () => $('#result').click();
 $('#result').onchange = (e) => {
   const [file] = e.target.files;

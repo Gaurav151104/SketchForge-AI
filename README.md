@@ -44,7 +44,8 @@ Try changing the sneaker’s orange heel to blue. This works in a browser withou
 1. In **Exchange**, export the current image. If you already selected a part, export its black and white mask too.
 2. Optionally open **Magic Select (experimental)**, load that same PNG, click the part and correct the mask with the brush. V1 is the default for uploads. V2 is experimental and can miss boundaries. Export the mask.
 3. Open **Material Mapping** from Exchange. Open the PNG first, then import the matching mask. Pick a finish and export the result. The tools run in separate tabs and do not update Studio automatically.
-4. Keep the same selection in Studio when importing a result for that selection. For a new mask, open the finished PNG as a separate image instead.
+4. Back in Studio, keep the original image open. Choose **Exchange → Import B&W mask** for the Magic Select PNG. Check the blue overlay and refine it if needed. Undo restores the previous selection.
+5. Choose **Exchange → Import result** for the finished PNG. Only selected pixels can change. Use zero feather for an exact transfer. A mask stores positions only, so always use the same image and framing in all three tools.
 
 ## Present a design
 

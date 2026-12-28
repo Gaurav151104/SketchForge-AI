@@ -5,7 +5,7 @@ import { designs } from './catalog.mjs';
 import { inspect } from './presentation-engine.mjs';
 import { readImage, png, download } from './exchange.mjs';
 import { pickArea } from './engine.mjs';
-import { maskPixels } from './selection.mjs';
+import { maskPixels, binaryMask } from './selection.mjs';
 
 const $=id=>document.getElementById(id);
 const w=1200,h=800,view=$('view'),g=view.getContext('2d');
@@ -212,12 +212,7 @@ async function load(file,kind) {
     replace(next,new Uint8Array(w*h));
     return;
   }
-  const selection=new Uint8Array(w*h), a=next.data;
-  for(let i=0,j=0;i<selection.length;i++,j+=4) {
-    if(a[j+3]!==255 || (a[j]!==0&&a[j]!==255) || a[j]!==a[j+1] || a[j]!==a[j+2])
-      throw Error('Use an opaque black and white 1200 × 800 mask.');
-    selection[i]=a[j];
-  }
+  const selection=binaryMask(next,w,h);
   edit(()=>{mask=selection;});
 }
 for(const kind of ['open','mask','texture','load']) $(kind).onclick=()=>{

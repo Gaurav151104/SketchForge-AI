@@ -1,3 +1,4 @@
+import { stable } from './smart-selection-stability.mjs';
 // Seeded immersion on a four-connected pixel graph. No gallery coordinates,
 // class priors, or reference masks are available to this module.
 import { selectSteps as classic } from './smart-selection-engine.mjs';
@@ -32,7 +33,7 @@ function* workspace(f) {
   return result;
 }
 
-function* basin(f, edge, seed, sensitivity, queue, links, seen) {
+function* basin(f, edge, seed, sensitivity, queue, links, seen, bounded) {
   const { width:w, data, texture }=f, n=edge.length;
   const buckets=new Int32Array(256).fill(-1);
   const max=maxLevel(sensitivity);
@@ -74,6 +75,8 @@ function* basin(f, edge, seed, sensitivity, queue, links, seen) {
       const i=buckets[level];
       buckets[level]=links[i];
       queue[count++]=i;
+      // Auto already rejects this size. Never truncate the explicit edge mode.
+      if(bounded && count>n*.32) return {count,limit:level,background};
       // Stop before a saddle opens onto a much larger neighbouring region.
       if (level>=(background ? 9 : 8) && before>=210 && count>ceiling) {
         count=before;
@@ -114,7 +117,7 @@ export function* selectV2Steps(f,{points,sensitivity=50,offset=0,candidate='auto
   const valid=(p,d)=>d===0 ? p%w>0 : d===1 ? p%w<w-1 : d===2 ? p>=w : p+w<n;
   for (const p of pos) {
     seen.fill(0);
-    const {count,limit,background}=yield* basin(f,edge,p,sensitivity,queue,links,seen);
+    let {count,limit,background}=yield* basin(f,edge,p,sensitivity,queue,links,seen,candidate==='auto');
     const chroma=chromaAt(data,p);
     let noise=0,samples=0;
     for(let j=-8;j<=8;j++)for(let i=-8;i<=8;i++){
@@ -125,7 +128,19 @@ export function* selectV2Steps(f,{points,sensitivity=50,offset=0,candidate='auto
     const spill=count>n*.32 || (limit>maxLevel(sensitivity) && count>n*.06);
     const narrow=chroma>45 && (count<2500 || (limit<maxLevel(sensitivity)*.75 && count<n*.02));
     const grain=noise>11 && chroma<35;
-    if (candidate==='classic' || (candidate==='auto' && (count<220 || spill || narrow || grain))) {
+    const uncertain=count<220 || spill || narrow || grain;
+    // A tiny basin on repeated grain may describe an individual rib.
+    // Keep the original queue if the alternative has no stable boundary.
+    const retry=!uncertain && ((noise>3 && count<n*.005 && limit<maxLevel(sensitivity)) ||
+      neg.some(i=>seen[i]));
+    let proposal;
+    if(candidate==='auto' && (uncertain || retry) && n>=16384) {
+      const prior=retry && queue.slice(0,count);
+      proposal=yield* stable(f,edge,p,sensitivity,queue,links,seen,new Set(neg));
+      if(proposal) ({count,limit}=proposal);
+      else if(prior) queue.set(prior);
+    }
+    if (candidate==='classic' || (candidate==='auto' && uncertain && !proposal)) {
       if (points.length===1 && offset===0) {
         const result=yield* classic(f,{points,sensitivity});
         return {...result,methods:['V1']};
@@ -138,7 +153,7 @@ export function* selectV2Steps(f,{points,sensitivity=50,offset=0,candidate='auto
       methods.push('V1');
       continue;
     }
-    methods.push('Edge '+limit);
+    methods.push((proposal?.method ?? 'Edge')+' '+limit);
     for(let i=0;i<count;i++) {
       if (!(i&16383)) yield;
       const j=queue[i];
