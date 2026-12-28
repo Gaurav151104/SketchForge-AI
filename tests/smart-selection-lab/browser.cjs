@@ -15,6 +15,7 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Aero Runner');
  await page.locator('.gallery button').nth(1).click();
  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Forma Headphones');
+ await page.selectOption('#candidate','smart');
  const canvas=page.locator('#view');
  const pick=async(x,y)=>{
    const box=await canvas.boundingBox();
@@ -29,12 +30,14 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
  assert.equal(await page.locator('#scores table').count(),3);
 
  await page.click('#v1'); assert.equal(await page.inputValue('#candidate'),'classic');
- await page.click('#v2'); assert.equal(await page.inputValue('#candidate'),'auto');
+ await page.click('#v2'); assert.equal(await page.inputValue('#candidate'),'smart');
+ assert.match(await page.locator('#confidence').textContent(),/Boundary confidence/);
  for(const view of ['edge','mask','fill']) await page.selectOption('#visual',view);
  await page.locator('#offset').press('ArrowRight');
  await page.waitForFunction(()=>!document.querySelector('#sheet').disabled);
  if(width===1366){
-  for(const id of ['sheet','export']){
+  await page.selectOption('#visual','mask');
+ for(const id of ['sheet','export']){
    const [d]=await Promise.all([page.waitForEvent('download'),page.click('#'+id)]);
    const png=require('node:fs').readFileSync(await d.path());
    const dimensions=[png.readUInt32BE(16),png.readUInt32BE(20)];
@@ -48,11 +51,13 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
        const g=canvas.getContext('2d');
        g.drawImage(img,0,0);img.close();
        const data=g.getImageData(0,0,canvas.width,canvas.height).data;
+       const expected=document.querySelector('#view').getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
        let white=0;
        for(let j=0;j<data.length;j+=4){
          const v=data[j];
          if((v!==0 && v!==255)||v!==data[j+1]||v!==data[j+2]||data[j+3]!==255)
            throw Error('Mask PNG contains nonbinary or transparent pixels');
+         if(v!==expected[j])throw Error('PNG differs from mask preview');
          if(v) white++;
        }
        return white;

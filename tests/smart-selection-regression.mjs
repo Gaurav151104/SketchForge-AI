@@ -13,7 +13,14 @@ const run=(args,stdio='inherit')=>execFileSync(process.execPath,args,{
   cwd:import.meta.dirname,stdio,encoding:'utf8'
 });
 try {
-  run(['--test','smart-selection.test.mjs','smart-selection-v2.test.mjs']);
+  run(['--test','smart-selection.test.mjs','smart-selection-v2.test.mjs','smart-selection-v3.test.mjs']);
+  run([lab+'evaluate-products.mjs',folder]);
+  const {summary}=JSON.parse(readFileSync(join(folder,'products.json'),'utf8'));
+  const [single,corrected]=summary.filter(r=>r.method==='V3');
+  assert.ok(single.iou>=.50 && single.bf>=.51 && single.leak<=.22 && single.failures<=23,
+    'V3 photo regression');
+  assert.ok(corrected.iou>=.57 && corrected.bf>=.59 && corrected.leak<=.23 &&
+    corrected.failures<=20,'V3 refinement regression');
   for(const [group,minIoU,minBF,maxLeak,maxFailures] of [
     ['synthetic',.89,.84,.11,1],['heldout',.69,.68,.26,8]
   ]){
@@ -29,7 +36,7 @@ try {
     console.log(result.summary);
     const {iou,bf,leak,failed}=result.summary.v2;
     assert.ok(iou>=.50 && bf>=.45 && leak<=.20 && failed<=8,'photo regression');
-  }else console.log('Photos skipped. Pass the local RGBA directory to include them.');
+  }else console.log('Legacy photo set skipped. Pass the local RGBA directory to include them.');
 }finally{
   rmSync(folder,{recursive:true,force:true});
 }
