@@ -1,7 +1,7 @@
-// Optional Playwright smoke test. Serve dist on loopback port 8080 first.
-const {chromium}=require("playwright"), assert=require("node:assert/strict");
+// Optional Playwright smoke test. Serve dist on loopback port 4173 first.
+const {chromium}=require("playwright-core"), assert=require("node:assert/strict");
 (async()=>{
- const browser=await chromium.launch();
+ const browser=await chromium.launch(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {channel:'chrome'});
  try {
  console.log(browser.version());
  for(const width of [1366,768,320]){
@@ -9,9 +9,9 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.type()==='error') errors.push(m.text())});
- page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith('http://127.0.0.1:8080/'))errors.push(r.url())});
+ page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith('http://127.0.0.1:4173/'))errors.push(r.url())});
  if(width===768) await page.addInitScript(()=>{window.Worker=undefined});
- await page.goto('http://127.0.0.1:8080/smart-selection.html');
+ await page.goto('http://127.0.0.1:4173/smart-selection.html');
  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Aero Runner');
  await page.locator('.gallery button').nth(1).click();
  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Forma Headphones');
