@@ -26,6 +26,16 @@
         <button id="redo" disabled>↷ Redo</button>
         <button id="reset">Reset</button>
       </div>
+      <div class="viewer bar">
+        <label>View
+          <select id="visual">
+            <option value="fill">Overlay</option>
+            <option value="edge">Boundary</option>
+            <option value="mask">Mask</option>
+          </select>
+        </label>
+        <button id="sheet" disabled>Comparison PNG ↓</button>
+      </div>
       <div class="paper">
         <canvas width="1200" height="800" id="view" tabindex="0" aria-label="Product image. Use arrow keys to aim, Shift for larger steps, Enter to apply." aria-describedby="hint"></canvas>
       </div>
@@ -35,9 +45,23 @@
         <span>Selection</span>
       </div>
       <div class="gallery" aria-label="Gallery examples"></div>
+      <div class="pair" hidden>
+        <button id="v1" aria-pressed="false"><canvas width="360" height="240"></canvas>V1 · <span id="time1"></span></button>
+        <button id="v2" aria-pressed="true"><canvas width="360" height="240"></canvas><span id="variantName">V2</span> · <span id="time2"></span></button>
+      </div>
     </section>
     <aside>
       <span class="tag">Mask tools</span>
+      <label class="setting">Candidate
+        <select id="candidate">
+          <option value="smart">V3 · Auto + local fit</option>
+          <option value="contour">V3 · Auto without fit</option>
+          <option value="graph">V3 · Graph</option>
+          <option value="auto">V2 · Auto</option>
+          <option value="edge">V2 · Edges</option>
+          <option value="classic">V1 · Original</option>
+        </select>
+      </label>
       <fieldset id="tools">
         <legend>Refine selection</legend>
         <label><input type="radio" name="tool" value="new" checked>New region</label>
@@ -49,8 +73,11 @@
         <label><input type="radio" name="tool" value="erase">Brush −</label>
       </fieldset>
       <p id="hint">Click a component to start.</p>
-      <label class="setting">Sensitivity <output id="level">50</output>
+      <label class="setting">Boundary sensitivity <output id="level">50</output>
         <input id="sensitivity" type="range" min="0" max="100" value="50">
+      </label>
+      <label class="setting">Inset / expand <output id="inset">0 px</output>
+        <input id="offset" type="range" min="-4" max="4" value="0">
       </label>
       <label class="setting">Brush diameter <output id="diameter">24 px</output>
         <input id="size" type="range" min="1" max="120" value="24">
@@ -60,11 +87,19 @@
         <strong id="coverage">0%</strong>
         <p id="pixels"></p>
         <p id="status" role="status"></p>
+        <p id="confidence" role="status"></p>
         <p id="warning" role="alert"></p>
       </div>
       <p>Local processing · No uploads</p>
-      <p>Colour, texture and edge matching. Inspect the blue area before exporting.</p>
+      <p>Select a thumbnail to use that mask. Inspect edges before exporting. Brush edits finish the comparison.</p>
     </aside>
   </main>
+  <section class="bench" aria-labelledby="bench-title">
+    <span class="tag">Offline evaluation · 1200 × 800</span>
+    <h2 id="bench-title">How the methods compare</h2>
+    <p>Mean component IoU, boundary F1 within 3 px and cached compute time. Higher IoU and F1 are better. Lower time is better.</p>
+    <div id="scores"></div>
+    <p>These are development and regression sets. In a separate 20-click trial on four photographs, V2 averaged 51.8% IoU with 8 failures below 50%. Inspect fine details before exporting.</p>
+  </section>
 </body>
 </html>

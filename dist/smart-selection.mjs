@@ -1,3 +1,4 @@
+import { outline, thumbnails, downloadSheet, report } from './smart-selection-review.mjs';
 import { designs } from './catalog.mjs';
 import { combine, coverage, coverageLabel, maskPixels } from './selection.mjs';
 import { readImage, exportPNG } from './exchange.mjs';
@@ -13,16 +14,27 @@ layer.height = h;
 const overlay = layer.getContext('2d');
 const tint = new ImageData(w,h);
 function paintOverlay(mask) {
-  for (let i=0; i<mask.length; i++) tint.data[4*i+3] = mask[i];
+  const mode=$('visual').value;
+  if (mode==='edge') tint.data.set(outline(mask,w,h));
+  else if(mode==='mask') tint.data.set(maskPixels(mask));
+  else {
+    for(let i=0;i<mask.length;i++) {
+      const k=4*i;
+      tint.data[k]=27;
+      tint.data[k+1]=173;
+      tint.data[k+2]=210;
+      tint.data[k+3]=mask[i];
+    }
+  }
   overlay.putImageData(tint,0,0);
 }
 const empty = () => new Uint8Array(w*h);
-tint.data.set(maskPixels(empty(),true));
+report();
 const tool = () => document.querySelector('input[name=tool]:checked').value;
 const brush = () => ['paint','erase'].includes(tool());
 const say = text => { $('status').textContent = text; };
 const aim = { x: w/2, y: h/2 };
-let image, client, state, drag, busy = false, loading = false;
+let image, client, state, drag, uploaded=false, busy = false, loading = false;
 let revision = 0, loadId = 0, timer, frame, keyboard = false;
 const past = [], future = [];
 
@@ -35,11 +47,11 @@ function draw() {
   ctx.rect(split,0,w-split,h);
   ctx.clip();
   if (drag) paintOverlay(drag.mask);
-  ctx.globalAlpha = .54;
+  ctx.globalAlpha = $('visual').value==='fill' ? .54 : 1;
   ctx.drawImage(layer,0,0);
   ctx.globalAlpha = 1;
   const scale = Math.max(1,w/view.clientWidth);
-  for (const {x,y,negative} of state.points) {
+  if ($('visual').value!=='mask') for (const {x,y,negative} of state.points) {
     ctx.beginPath();
     ctx.arc(x,y,8*scale,0,2*Math.PI);
     ctx.fillStyle = negative ? '#b43000' : '#064a5a';
@@ -75,6 +87,9 @@ function buttons() {
   $('export').disabled = busy || loading || !!drag || !state?.selected;
   $('sensitivity').disabled = loading || !!drag;
   $('tools').disabled = loading || !!drag;
+  $('candidate').disabled = loading || !!drag || busy;
+  $('offset').disabled = loading || !!drag || $('candidate').value==='classic';
+  for(const id of ['v1','v2','sheet']) $(id).disabled = busy || loading || !!drag || !state?.pair;
 }
 function display(message) {
   const count = coverage(state.mask,w,h);
@@ -82,7 +97,13 @@ function display(message) {
   $('coverage').textContent = coverageLabel(count);
   $('pixels').textContent = count.selected.toLocaleString()+' of 960,000 pixels';
   $('warning').textContent = state.warnings.join(' ');
+  $('confidence').textContent = state.pair?.confidence && state.candidate!=='classic'
+    ? 'Boundary confidence · '+state.pair.confidence+' (estimate)' : '';
   $('sensitivity').value = $('level').textContent = state.sensitivity;
+  $('candidate').value=state.candidate;
+  $('offset').value=state.offset;
+  $('inset').textContent=state.offset+' px';
+  thumbnails(image,state.pair,state.candidate==='classic');
   paintOverlay(state.mask);
   say(message);
   buttons();
@@ -116,13 +137,14 @@ $('redo').onclick = () => historyStep(future,past);
 function reset() {
   cancel();
   past.length = future.length = 0;
-  state = { mask: empty(), points: [], sensitivity: 50, warnings: [] };
+  state = { mask: empty(), points: [], sensitivity: 50, offset:0, candidate:uploaded ? "classic":"auto", warnings: [] };
   $('split').value = 0;
+  $('visual').value='fill';
   $('size').value = 24;
   $('diameter').textContent = '24 px';
   document.querySelector('[value="new"]').checked = true;
   hint();
-  display('Choose a region on the image.');
+  display(uploaded ? 'V1 is active. Choose V3 to compare.' : 'Choose a region on the image.');
 }
 $('reset').onclick = reset;
 
@@ -153,6 +175,7 @@ async function load(source, id) {
     }
     if (ticket !== loadId) return;
     client?.dispose();
+    uploaded=id===undefined;
     image = next;
     client = createSelector(image);
     $('name').textContent = source.name;
@@ -185,6 +208,29 @@ $('export').onclick = async () => {
   } catch { say('PNG failed. Free memory and try again.'); }
 };
 $('split').oninput = draw;
+$('visual').onchange=()=>{
+  if (!state) return;
+  paintOverlay(state.mask);
+  draw();
+};
+$('sheet').onclick=()=>downloadSheet(image,state);
+function choose(classic) {
+  const {pair}=state;
+  const candidate=classic ? 'classic' : pair.variant;
+  if(candidate===state.candidate) return;
+  commit({...state,candidate,mask:classic ? pair.v1:pair.v2,
+    warnings:classic ? pair.oldWarnings:pair.newWarnings},classic ? 'V1 selected.' : pair.version+' selected.');
+}
+$('v1').onclick=()=>choose(true);
+$('v2').onclick=()=>choose(false);
+
+function revise(delay) {
+  $('inset').textContent=$('offset').value+' px';
+  buttons();
+  if (state?.points.length) solve(state.points,state.mode,state.base,delay);
+}
+$('offset').oninput=()=>revise(100);
+$('candidate').onchange=()=>revise(0);
 $('size').oninput = () => {
   $('diameter').textContent = $('size').value+' px';
   draw();
@@ -207,19 +253,31 @@ $('tools').onchange = hint;
 function solve(points, mode, base, delay=0) {
   cancel();
   const ticket = revision;
+  const candidate=$('candidate').value;
+  const variant=candidate==='classic' ? state.pair?.variant || 'auto' : candidate;
+  const offset=Number($('offset').value);
   const sensitivity = Number($('sensitivity').value);
   busy = true;
   buttons();
   say('Growing region…');
   timer = setTimeout(async () => {
     try {
-      const result = await client.run({ points, sensitivity });
+      const result = await client.run({ points,sensitivity,version:['smart','graph','contour'].includes(variant)?3:2,compare:true,candidate:variant,offset });
       if (ticket !== revision) return;
-      const mask = base ? combine(base, result.mask, mode) : result.mask;
+      const compose=m=>base ? combine(base,m,mode) : m;
+      const pair={
+        v1:compose(result.baseline.mask),v2:compose(result.mask),variant,
+        v1Ms:result.v1Ms,v2Ms:result.v3Ms??result.v2Ms,
+        version:result.v3Ms===undefined?'V2':'V3',confidence:result.confidence,
+        oldWarnings:result.baseline.warnings,newWarnings:result.warnings,
+      };
       busy = false;
+      const classic=candidate==='classic';
       const prefix = mode === 'new' ? '' : 'Latest region · ';
-      commit({ mask, base, points, mode, sensitivity, warnings: result.warnings },
-        prefix + (result.fallback ? 'CPU fallback' : 'CPU worker') + ' · ' + Math.round(result.ms) + ' ms');
+      const method=classic ? 'V1' : pair.version+' ('+[...new Set(result.methods)].join(', ')+')';
+      commit({ mask:classic ? pair.v1:pair.v2, base, points, mode, sensitivity, offset, candidate, pair,
+        warnings:classic ? pair.oldWarnings:pair.newWarnings },
+        prefix+method+' · '+(result.fallback ? 'CPU fallback' : 'CPU worker')+' · '+Math.round(result.ms)+' ms total');
     } catch (error) {
       if (ticket !== revision) return;
       busy = false;
@@ -280,7 +338,8 @@ function start(point, pointer) {
 function end() {
   const { mask } = drag;
   drag = null;
-  commit({ mask, points: [], sensitivity: state.sensitivity, warnings: [] },'Brush correction applied.');
+  commit({ mask, points: [], sensitivity: Number($('sensitivity').value), offset:Number($('offset').value),
+    candidate:$('candidate').value, warnings: [] },'Brush correction applied.');
 }
 view.onpointerdown = event => {
   if (event.button !== 0 || !event.isPrimary) return;

@@ -1,5 +1,7 @@
 # Magic Select
 
+See the [experimental V2 comparison](SMART_SELECTION_V2.md) for the current standalone demo, results and limitations. The following sections describe V1.
+
 Open `/smart-selection.html` on a static HTTP server rooted at `dist/`. For example, from the checkout run `python -m http.server 8080 --bind 127.0.0.1 --directory dist`. Serve .mjs as JavaScript. Direct file opening does not support the module graph in common browsers.
 
 This is classical, prompt-guided image segmentation. It has no learned weights, category rules, network inference, account access, telemetry or persistence. A click describes the visible material around a pixel. It cannot infer the name, purpose or hidden shape of a part.
