@@ -97,6 +97,8 @@ function display(message) {
   $('coverage').textContent = coverageLabel(count);
   $('pixels').textContent = count.selected.toLocaleString()+' of 960,000 pixels';
   $('warning').textContent = state.warnings.join(' ');
+  $('confidence').textContent = state.pair?.confidence && state.candidate!=='classic'
+    ? 'Boundary confidence · '+state.pair.confidence+' (estimate)' : '';
   $('sensitivity').value = $('level').textContent = state.sensitivity;
   $('candidate').value=state.candidate;
   $('offset').value=state.offset;
@@ -142,7 +144,7 @@ function reset() {
   $('diameter').textContent = '24 px';
   document.querySelector('[value="new"]').checked = true;
   hint();
-  display(uploaded ? 'V1 is active. Compare V2 before switching.' : 'Choose a region on the image.');
+  display(uploaded ? 'V1 is active. Choose V3 to compare.' : 'Choose a region on the image.');
 }
 $('reset').onclick = reset;
 
@@ -217,7 +219,7 @@ function choose(classic) {
   const candidate=classic ? 'classic' : pair.variant;
   if(candidate===state.candidate) return;
   commit({...state,candidate,mask:classic ? pair.v1:pair.v2,
-    warnings:classic ? pair.oldWarnings:pair.newWarnings},classic ? 'V1 selected.' : 'V2 selected.');
+    warnings:classic ? pair.oldWarnings:pair.newWarnings},classic ? 'V1 selected.' : pair.version+' selected.');
 }
 $('v1').onclick=()=>choose(true);
 $('v2').onclick=()=>choose(false);
@@ -260,18 +262,19 @@ function solve(points, mode, base, delay=0) {
   say('Growing region…');
   timer = setTimeout(async () => {
     try {
-      const result = await client.run({ points,sensitivity,version:2,compare:true,candidate:variant,offset });
+      const result = await client.run({ points,sensitivity,version:['smart','graph','contour'].includes(variant)?3:2,compare:true,candidate:variant,offset });
       if (ticket !== revision) return;
       const compose=m=>base ? combine(base,m,mode) : m;
       const pair={
         v1:compose(result.baseline.mask),v2:compose(result.mask),variant,
-        v1Ms:result.v1Ms,v2Ms:result.v2Ms,
+        v1Ms:result.v1Ms,v2Ms:result.v3Ms??result.v2Ms,
+        version:result.v3Ms===undefined?'V2':'V3',confidence:result.confidence,
         oldWarnings:result.baseline.warnings,newWarnings:result.warnings,
       };
       busy = false;
       const classic=candidate==='classic';
       const prefix = mode === 'new' ? '' : 'Latest region · ';
-      const method=classic ? 'V1' : 'V2 ('+[...new Set(result.methods)].join(', ')+')';
+      const method=classic ? 'V1' : pair.version+' ('+[...new Set(result.methods)].join(', ')+')';
       commit({ mask:classic ? pair.v1:pair.v2, base, points, mode, sensitivity, offset, candidate, pair,
         warnings:classic ? pair.oldWarnings:pair.newWarnings },
         prefix+method+' · '+(result.fallback ? 'CPU fallback' : 'CPU worker')+' · '+Math.round(result.ms)+' ms total');

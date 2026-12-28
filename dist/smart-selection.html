@@ -47,13 +47,16 @@
       <div class="gallery" aria-label="Gallery examples"></div>
       <div class="pair" hidden>
         <button id="v1" aria-pressed="false"><canvas width="360" height="240"></canvas>V1 · <span id="time1"></span></button>
-        <button id="v2" aria-pressed="true"><canvas width="360" height="240"></canvas>V2 · <span id="time2"></span></button>
+        <button id="v2" aria-pressed="true"><canvas width="360" height="240"></canvas><span id="variantName">V2</span> · <span id="time2"></span></button>
       </div>
     </section>
     <aside>
       <span class="tag">Mask tools</span>
       <label class="setting">Candidate
         <select id="candidate">
+          <option value="smart">V3 · Auto + local fit</option>
+          <option value="contour">V3 · Auto without fit</option>
+          <option value="graph">V3 · Graph</option>
           <option value="auto">V2 · Auto</option>
           <option value="edge">V2 · Edges</option>
           <option value="classic">V1 · Original</option>
@@ -70,10 +73,10 @@
         <label><input type="radio" name="tool" value="erase">Brush −</label>
       </fieldset>
       <p id="hint">Click a component to start.</p>
-      <label class="setting">Sensitivity <output id="level">50</output>
+      <label class="setting">Boundary sensitivity <output id="level">50</output>
         <input id="sensitivity" type="range" min="0" max="100" value="50">
       </label>
-      <label class="setting">V2 inset / expand <output id="inset">0 px</output>
+      <label class="setting">Inset / expand <output id="inset">0 px</output>
         <input id="offset" type="range" min="-4" max="4" value="0">
       </label>
       <label class="setting">Brush diameter <output id="diameter">24 px</output>
@@ -84,6 +87,7 @@
         <strong id="coverage">0%</strong>
         <p id="pixels"></p>
         <p id="status" role="status"></p>
+        <p id="confidence" role="status"></p>
         <p id="warning" role="alert"></p>
       </div>
       <p>Local processing · No uploads</p>

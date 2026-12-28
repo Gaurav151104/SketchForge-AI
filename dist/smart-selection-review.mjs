@@ -78,6 +78,7 @@ export function thumbnailPixels(image,mask,w,h) {
 export function thumbnails(image,pair,classic) {
   document.querySelector('.pair').hidden=!pair;
   if(!pair) return;
+  $('variantName').textContent=pair.version;
   for(const id of ['v1','v2']) {
     const button=$(id);
     const canvas=button.querySelector('canvas');
@@ -101,10 +102,10 @@ export function downloadSheet(image,state) {
   g.font='bold 36px sans-serif';
   g.fillText('SketchForge AI   /   Magic Select',32,54);
   g.font='22px monospace';
-  g.fillText('Sensitivity '+sensitivity+'    V2 offset '+offset+' px    Active '+candidate,830,54);
+  g.fillText('Sensitivity '+sensitivity+'    Offset '+offset+' px    Active '+candidate,830,54);
   const panes=[['Original',null],['Active mask',mask,'mask'],
     ['V1   '+pair.v1Ms.toFixed(1)+' ms',pair.v1],
-    ['V2 '+pair.variant+'   '+pair.v2Ms.toFixed(1)+' ms',pair.v2]];
+    [pair.version+' '+pair.variant+'   '+pair.v2Ms.toFixed(1)+' ms',pair.v2]];
   panes.forEach(([label,m,kind],i)=>{
     const x=32+816*(i%2), y=118+598*Math.floor(i/2);
     g.fillText(label,x,y-12);
