@@ -207,12 +207,19 @@
           </p>
           <button id="base-png" class="wide">Export current image</button>
           <button id="exchange-mask" class="wide">Export B&amp;W mask</button>
+          <button id="import-mask" class="wide" disabled>Import B&amp;W mask</button>
+          <input id="mask-file" type="file" hidden accept="image/png" />
+          <p>Use a 1200 × 800 black and white PNG from this image. White replaces your selection. Undo restores it.</p>
           <button id="import-result" class="pill dark">Import result</button>
           <input id="result" type="file" hidden accept="image/png,image/jpeg,image/webp" />
           <p>
             Only the current selection changes. Import a result at exactly 1200 × 800 pixels. To replace the
             whole image, invert an empty mask.
           </p>
+          <h3>Local tools</h3>
+          <a class="wide" href="material-mapping.html" target="_blank" rel="noopener">Material Mapping ↗</a>
+          <a class="wide" href="smart-selection.html" target="_blank" rel="noopener">Magic Select (experimental) ↗</a>
+          <p>Export the current image first. Open it in either tool in a new tab. Review the mask before applying a material.</p>
           <h3>Presentation</h3>
           <a class="wide" href="presentation.html" target="_blank" rel="noopener">Open Presentation Board ↗</a>
           <p>Export each stage as a PNG, then add the sketch, render and final edit in the new tab. Images stay on this device.</p>

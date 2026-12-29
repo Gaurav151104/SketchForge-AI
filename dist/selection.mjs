@@ -64,6 +64,23 @@ export function feather(mask, w, h, radius) {
   return mask.map((_, i) => Math.round((255 * d[i]) / (radius + 1)));
 }
 
+// Decode the full mask before replacing any live selection. Never threshold artwork.
+export function binaryMask({ width, height, data }, w, h) {
+  if (width !== w || height !== h || data.length !== w * h * 4)
+    throw Error('Mask must be ' + w + ' × ' + h + ' pixels.');
+  const mask = new Uint8Array(w * h);
+  let selected = false;
+  for (let i = 0, j = 0; i < mask.length; i++, j += 4) {
+    const value = data[j];
+    if ((value !== 0 && value !== 255) || data[j+1] !== value || data[j+2] !== value || data[j+3] !== 255)
+      throw Error('Use an opaque black and white mask. White selects and black protects.');
+    mask[i] = value;
+    if (value) selected = true;
+  }
+  if (!selected) throw Error('The mask is empty. Mark the area to edit in white.');
+  return mask;
+}
+
 export function maskPixels(mask, overlay = false) {
   const data = new Uint8ClampedArray(mask.length * 4);
   for (let i = 0; i < mask.length; i++) {

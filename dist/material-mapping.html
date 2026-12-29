@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Material Mapping Studio — SketchForge AI</title>
+<link rel="icon" href="assets/mark.svg">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="material-mapping.css">
+<script type="module" src="material-mapping.mjs"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="./"><img src="assets/mark.svg" alt="">SketchForge<sup>AI</sup></a>
+<h1>Material Mapping Studio</h1>
+<button class="bare" id="open">Open image</button>
+<button class="pill dark" id="export" disabled>Export PNG ↓</button>
+</header>
+<main>
+<section class="desk" aria-label="Product preview">
+<div class="row">
+<select id="gallery" aria-label="Product example"></select>
+<button id="undo">↶ Undo</button><button id="redo">↷ Redo</button>
+<button id="mask">Import mask</button>
+</div>
+<div class="paper"><canvas width="1200" height="800" id="view" aria-label="Product preview and brush surface"></canvas></div>
+<div class="row"><span>Original</span><input type="range" min="0" max="100" value="32" id="split" aria-label="Reveal original"><span>Mapped</span></div>
+<div class="row">
+<button aria-pressed="true" id="paint">Brush +</button><button aria-pressed="false" id="erase">Erase</button>
+<label>Size <input type="range" min="2" max="150" value="45" id="size"></label>
+<button id="clear">Clear</button><label><input type="checkbox" id="overlay"> Mask</label>
+</div>
+<p id="status" role="status">Preparing surfaces…</p>
+</section>
+<aside>
+<div class="tag">Surface library</div>
+<h2 id="title"></h2>
+<div id="swatches"></div>
+<div class="row"><button id="texture">Use texture</button><button id="remove">Remove</button>
+<select id="tiling" aria-label="Tiling"><option value="repeat">Repeat</option><option value="mirror">Mirror</option></select></div>
+<p id="textureName">PNG, JPEG or WebP · local only</p>
+<label class="dye">Colour <input id="color" type="color"></label>
+<div id="settings"></div>
+<div class="row"><button id="save">Save preset</button><button id="load">Load preset</button></div>
+<p>Image-space approximation. Presets contain settings only. Reattach custom textures separately.</p>
+</aside>
+</main>
+<input type="file" id="file" hidden>
+</body>
+</html>

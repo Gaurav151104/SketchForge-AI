@@ -39,6 +39,14 @@ Try changing the sneaker’s orange heel to blue. This works in a browser withou
 | Generate | Side view of a white mesh running shoe on a plain studio background. Preserve the drawn profile, panel lines and sole thickness. |
 | Edit | Turn the rubber sole bright orange. Keep its tread, shadow and position. Leave the upper and laces unchanged. |
 
+## Try a material locally
+
+1. In **Exchange**, export the current image. If you already selected a part, export its black and white mask too.
+2. Optionally open **Magic Select (experimental)**, load that same PNG, click the part and correct the mask with the brush. V1 is the default for uploads. Choose V3 in Candidate to compare its proposal with V1. V2 and V3 are experimental. Check the edges carefully, especially on reflective or narrow parts. [Evaluation and limitations](docs/SMART_SELECTION_V3.md). Export the mask.
+3. Open **Material Mapping** from Exchange. Open the PNG first, then import the matching mask. Pick a finish and export the result. The tools run in separate tabs and do not update Studio automatically.
+4. Back in Studio, keep the original image open. Choose **Exchange → Import B&W mask** for the Magic Select PNG. Check the blue overlay and refine it if needed. Undo restores the previous selection.
+5. Choose **Exchange → Import result** for the finished PNG. Only selected pixels can change. Use zero feather for an exact transfer. A mask stores positions only, so always use the same image and framing in all three tools.
+
 ## Present a design
 
 Open **Exchange → Open Presentation Board** in Studio. The board opens in a new tab. Add three exported images from your design process or choose **Load example** to try Aero Runner without using AI. Select a layout and export a PNG before closing the tab. Boards are temporary and separate from saved Studio projects. [Layouts, image limits and printing](docs/PRESENTATION.md)

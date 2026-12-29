@@ -28,6 +28,8 @@ jobs:
         run: node scripts/check-demo.mjs
       - name: Test the editor
         run: npm test
+      - name: Check Magic Select against the fixed product photographs
+        run: node tests/smart-selection-regression.mjs
       - name: Install locked backend packages
         working-directory: backend
         run: npm ci --no-audit --no-fund
@@ -67,3 +69,6 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/api/auth/config
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/api/status
           node tests/check-integration.cjs
+          node tests/check-material-mapping.cjs
+          node tests/check-mask-transfer.cjs
+          node tests/smart-selection-lab/browser.cjs
