@@ -1,4 +1,5 @@
 import { ownerCheck } from './owner-check.mjs';
+import { checkConfig } from './dist/auth-rules.mjs';
 const model = '@cf/black-forest-labs/flux-2-klein-4b';
 const reply = (message, status, headers = {}) =>
   new Response(message, { status, headers: {'Cache-Control':'no-store', ...headers} });
@@ -11,9 +12,18 @@ const security = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'X-Robots-Tag': 'noindex, nofollow'
 };
-const secure = response => {
+// Optional Supabase Auth: publishable values only. checkConfig refuses secret and service-role keys.
+const authConfig = env => checkConfig({url: env?.SUPABASE_URL, publishableKey: env?.SUPABASE_PUBLISHABLE_KEY});
+// The CSP is unchanged unless Supabase is configured; then only that exact origin is added to connect-src.
+const policy = env => {
+  const auth = authConfig(env);
+  const csp = security['Content-Security-Policy'];
+  return auth.enabled ? csp.replace("connect-src 'self' blob:", "connect-src 'self' blob: " + auth.url) : csp;
+};
+const secure = (response, env) => {
   const copy = new Response(response.body, response);
   for (const [name, value] of Object.entries(security)) copy.headers.set(name, value);
+  copy.headers.set('Content-Security-Policy', policy(env));
   return copy;
 };
 // Takes the same time whatever the given key is, so it cannot be guessed byte by byte.
@@ -70,17 +80,24 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const check = ownerCheck(url, env);
-    if (check) return secure(check);
+    if (check) return secure(check, env);
     if (!url.pathname.startsWith('/api/'))
-      return secure(env.ASSETS ? await env.ASSETS.fetch(request) : reply('Missing route',404));
+      return secure(env.ASSETS ? await env.ASSETS.fetch(request) : reply('Missing route',404), env);
+    if (url.pathname === '/api/auth/config') {
+      if (request.method !== 'GET') return secure(reply('GET only',405), env);
+      const auth = authConfig(env);
+      return secure(Response.json(auth.enabled ? {url: auth.url, publishableKey: auth.publishableKey} :
+        {enabled: false, reason: auth.reason === 'missing' ? 'missing' : 'misconfigured'},
+        {headers:{'Cache-Control':'no-store'}}), env);
+    }
     if (url.pathname === '/api/limits') {
-      if (request.method !== 'GET') return secure(reply('GET only',405));
+      if (request.method !== 'GET') return secure(reply('GET only',405), env);
       const {perMinute, perDay} = limitsOf(env);
       return secure(Response.json({access: isPublic(env) ? 'public' : 'key', perMinute, perDay,
         turnstile: turnstile(env) ? env.TURNSTILE_SITE_KEY : null},
-        {headers:{'Cache-Control':'no-store'}}));
+        {headers:{'Cache-Control':'no-store'}}), env);
     }
-    return secure(await render(request, env, url));
+    return secure(await render(request, env, url), env);
   }
 };
 

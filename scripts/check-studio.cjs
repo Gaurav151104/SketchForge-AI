@@ -1,12 +1,23 @@
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-// Fulfill static assets directly from this checkout. No server or provider is needed.
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+// Use a dedicated local server with accounts disabled. No external providers are needed.
 const port = 4865;
 const url = 'http://127.0.0.1:' + port + '/studio.html';
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-gpu'] });
+  const browser = await chromium.launch({
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+    headless: true, args: ['--disable-gpu'],
+  });
+  const server = spawn(process.execPath, [require.resolve('./start.mjs')], {
+    env: { ...process.env, PORT: String(port), SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   try {
+    const ready = await once(server.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+    assert.match(String(ready[0]), /SketchForge running/);
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, hasTouch: true });
     const errors = [];
     page.on('pageerror', (e) => {
@@ -17,15 +28,21 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
       if (m.type() === 'error') console.log(m.text());
     });
     page.setDefaultTimeout(10000);
+    const sdkRequests = [];
     const serveStudio = async (route) => {
       const u = new URL(route.request().url());
       if (u.origin !== new URL(url).origin) return route.abort();
-      const path = require('node:path').join(__dirname, '..', 'dist', u.pathname);
-      return route.fulfill({ path, ...(path.endsWith('.mjs') ? { contentType: 'text/javascript' } : {}) });
+      if (u.pathname.startsWith('/vendor/supabase-js-')) sdkRequests.push(u.pathname);
+      return route.continue();
     };
     await page.route('**/*', serveStudio);
+    const guestConfig = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/auth/config');
     await page.goto(url + '?study=0');
-    await page.waitForSelector('#examples button');
+    assert.equal((await guestConfig).status(), 200);
+    assert.equal(await page.isVisible('#sign-in'), false);
+    assert.equal(await page.isVisible('#account'), false);
+    await page.waitForSelector('#examples button', { state: 'attached' });
+    await page.waitForFunction(() => document.querySelector('#name').textContent === 'Aero Runner');
     await page.waitForFunction(() => !document.querySelector('main').inert);
     await page.setViewportSize({ width: 375, height: 812 });
     const click = (selector) => page.locator(selector).click();
@@ -92,6 +109,34 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await runImage('#image', source);
     assert.deepEqual(await pixels('#canvas'), [17, 34, 51, 255]);
     await click('[data-panel=exchange]');
+    const [boardPage] = await Promise.all([
+      page.context().waitForEvent('page', { timeout: 10000 }),
+      click('#exchange a[href="presentation.html"]'),
+    ]);
+    try {
+      boardPage.setDefaultTimeout(10000);
+      boardPage.on('pageerror', e => errors.push(e));
+      await boardPage.waitForURL(new URL('presentation.html', url).href);
+      assert.equal(await boardPage.evaluate(() => window.opener), null);
+      assert.ok(await boardPage.isDisabled('#export'));
+      await boardPage.click('#example');
+      await boardPage.waitForSelector('#export:enabled');
+      assert.equal(await boardPage.inputValue('#title'), 'Aero Runner');
+      assert.match(await boardPage.textContent('#palette'), /#[a-f0-9]{6}/i);
+      for (const width of [320, 768, 1366]) {
+        await boardPage.setViewportSize({ width, height: 800 });
+        assert.ok(await boardPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await boardPage.selectOption('#format', 'social');
+      const download = boardPage.waitForEvent('download');
+      await boardPage.click('#export');
+      const pngBytes = await require('node:fs/promises').readFile(await (await download).path());
+      assert.deepEqual([pngBytes.readUInt32BE(16), pngBytes.readUInt32BE(20)], [1080, 1350]);
+    } finally {
+      await boardPage.close();
+    }
+    assert.deepEqual(await pixels('#canvas'), [17, 34, 51, 255]);
+    console.log('OK Studio to Presentation Board, local example, palette, responsive widths and social PNG');
     assert.deepEqual(await getPNG('#upload-file'), source);
     const original = await getPNG('#original-png');
     assert.equal(original.readUInt32BE(16), 1200);
@@ -111,7 +156,11 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     assert.equal((await pixels('#mask'))[3], 0);
     await click('#undo');
     assert.equal((await pixels('#mask'))[3], 255);
+    const coverage = () => page.locator('#coverage-selected').textContent();
+    const beforeFeather = await coverage();
+    assert.ok(Number(beforeFeather.replaceAll(',', '')) > 0);
     await page.locator('#feather').press('ArrowRight');
+    assert.equal(await coverage(), beforeFeather);
     await click('#save-part');
     await name('Midsole');
     await page.locator('#parts').getByRole('button', { name: 'Rename' }).click();
@@ -119,6 +168,7 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await click('#clear');
     await click('#parts div button:first-child');
     assert.equal(await page.locator('#radius').innerText(), '1 px');
+    assert.equal(await coverage(), beforeFeather);
     const mask = await getPNG('#mask-png');
     const assertDownloaded = async (raw, base, matte) =>
       page.evaluate(
@@ -187,6 +237,30 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
     await wait();
     assert.deepEqual(await pixels('#before'), [17, 34, 51, 255]);
     assert.deepEqual(await pixels('#after'), [239, 16, 0, 255]);
+    const originalSize = page.viewportSize();
+    const exported = await getPNG('#export');
+    await wait();
+    const map = page.locator('#difference-map');
+    assert.equal(await map.evaluate((canvas) => canvas.width), 0);
+    const slider = page.locator('#compare input');
+    await slider.fill('36');
+    await click('#show-differences');
+    assert.equal(await slider.isVisible(), false);
+    assert.deepEqual(await pixels('#difference-map'), [250, 84, 31, 255]);
+    assert.match(await page.textContent('#difference-stats'), /Total: 960,000/);
+    for (const width of [320, 1366]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert.ok(await page.locator('#difference-stats').evaluate((stats) =>
+        stats.scrollWidth <= stats.clientWidth && stats.getBoundingClientRect().right <= innerWidth));
+    }
+    await page.setViewportSize(originalSize);
+    assert.deepEqual(await getPNG('#export'), exported);
+    await wait();
+    await click('#show-differences');
+    assert.equal(await slider.inputValue(), '36');
+    assert.equal(await slider.isVisible(), true);
+    await click('#show-differences');
+    console.log('OK pixel difference, slider restoration and clean PNG export');
     await page.keyboard.press('Escape');
     await click('#versions');
     await click('#version-list div:first-child button');
@@ -488,8 +562,10 @@ const url = 'http://127.0.0.1:' + port + '/studio.html';
       'OK v1 migration, stale write protection, cross-profile restore and identical original file after refresh',
     );
 
+    assert.deepEqual(sdkRequests, [], 'Guest Studio must not request the Supabase SDK');
     assert.equal(errors.length, 0);
   } finally {
+    server.kill();
     await browser.close();
   }
 })().catch((e) => {

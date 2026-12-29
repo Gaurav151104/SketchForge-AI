@@ -1,0 +1,42 @@
+header,.row,.dye,#settings label { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header { padding:14px 3%; gap:24px; border-bottom:1px solid var(--line) }
+h1 { margin-right:auto; font-size:1.16rem; letter-spacing:-.04em }
+header .pill { height:42px }
+main { display:grid; grid-template-columns:minmax(0,1fr) 360px }
+.desk { position:sticky; top:0; height:calc(100dvh - 71px); min-height:550px; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto auto; gap:15px; padding:22px 4%; background:radial-gradient(#d0cfc9 .7px,transparent 1px) 0 0/16px 16px,#eeede9 }
+.paper { display:grid; grid-template:100% / 100%; place-items:center; min-height:0 }
+#view { max-width:100%; max-height:100%; background:white; touch-action:none; cursor:crosshair; box-shadow:0 10px 30px #25241a20 }
+.row { font-size:.81rem; justify-content:center }
+.row button,select,#swatches button { border:1px solid #cccac3; background:var(--paper); border-radius:7px; padding:8px; font-weight:700 }
+.row button:hover,select:hover,#swatches button:hover { border-color:var(--ink) }
+button[aria-pressed=true],#swatches button[aria-pressed=true] { border-color:#da410a; background:#ffebe0; color:#902a00 }
+#gallery { margin-right:auto; max-width:100% }
+#split { flex:1; min-width:60px }
+#size { width:90px; vertical-align:middle }
+p { font-size:.8rem; color:var(--muted); margin:8px 0 }
+#status { text-align:center; font: .76rem var(--mono); min-height:1.6em }
+aside { padding:22px; border-left:1px solid var(--line) }
+h2 { margin:12px 0 16px; font-size:1.55rem; letter-spacing:-.05em }
+#swatches { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin-bottom:18px }
+#swatches button { padding:3px; font-size:.69rem; line-height:1.2; display:flex; flex-direction:column; gap:4px; align-items:center; overflow-wrap:anywhere }
+#swatches canvas { width:100%; border-radius:4px }
+.dye,#settings label { font-size:.84rem; font-weight:bold; justify-content:space-between; margin:14px 0; gap:3px }
+input[type=color] { width:58px; background:none; border:0 }
+#settings input { width:100%; margin:0 }
+output { font: .8rem var(--mono) }
+@media(max-width:900px) {
+ main { display:block }
+ .desk { position:static; grid-template-rows:auto; height:auto; min-height:0; padding:14px 4% }
+ .paper { grid-template:auto / 100% }
+ #view { width:100%; height:auto }
+ aside { padding:18px 5% }
+}
+@media(max-width:680px) {
+ header { gap:10px; justify-content:space-between }
+ h1 { order:1; width:100% }
+ .brand { font-size:1.15rem }
+ header .pill,header .bare { font-size:.78rem; padding:0 8px }
+ .row { gap:6px }
+ #gallery { width:100% }
+ #swatches { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}

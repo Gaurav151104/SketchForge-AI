@@ -12,6 +12,25 @@ export function combine(base, stroke, mode) {
 
 export const invert = (mask) => mask.map((v) => (v ? 0 : 255));
 
+// Counts the binary mask against the real canvas size. Any non-zero value is selected.
+export function coverage(mask, width, height) {
+  const total = width * height;
+  if (!Number.isInteger(total) || total <= 0 || mask.length !== total) throw Error('Invalid selection size.');
+  let selected = 0;
+  for (let i = 0; i < total; i++) if (mask[i]) selected++;
+  return { selected, protected: total - selected, total, ratio: selected / total };
+}
+
+// Never shows 0% for a tiny selection or 100% for one that leaves pixels protected.
+export function coverageLabel({ selected, total }) {
+  if (!selected) return '0%';
+  if (selected === total) return '100%';
+  const percent = (100 * selected) / total;
+  if (percent < 0.1) return '<0.1%';
+  if (percent > 99.9) return '>99.9%';
+  return percent.toFixed(1) + '%';
+}
+
 // Two-pass chamfer distance to the nearest unselected pixel, in document pixels.
 // Image borders are not selection boundaries. Even a one-pixel selection stays editable.
 export function feather(mask, w, h, radius) {
@@ -43,6 +62,23 @@ export function feather(mask, w, h, radius) {
     );
   }
   return mask.map((_, i) => Math.round((255 * d[i]) / (radius + 1)));
+}
+
+// Decode the full mask before replacing any live selection. Never threshold artwork.
+export function binaryMask({ width, height, data }, w, h) {
+  if (width !== w || height !== h || data.length !== w * h * 4)
+    throw Error('Mask must be ' + w + ' × ' + h + ' pixels.');
+  const mask = new Uint8Array(w * h);
+  let selected = false;
+  for (let i = 0, j = 0; i < mask.length; i++, j += 4) {
+    const value = data[j];
+    if ((value !== 0 && value !== 255) || data[j+1] !== value || data[j+2] !== value || data[j+3] !== 255)
+      throw Error('Use an opaque black and white mask. White selects and black protects.');
+    mask[i] = value;
+    if (value) selected = true;
+  }
+  if (!selected) throw Error('The mask is empty. Mark the area to edit in white.');
+  return mask;
 }
 
 export function maskPixels(mask, overlay = false) {

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sign in — SketchForge AI</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="auth.css" />
+    <script type="module" src="auth-page.mjs"></script>
+  </head>
+  <body class="auth">
+    <header class="auth-top">
+      <a class="brand" href="./"><img src="assets/mark.svg" alt="" />SketchForge<sup>AI</sup></a>
+      <a class="bare guest-link" href="studio.html">Continue as guest</a>
+    </header>
+    <main class="auth-main">
+      <figure class="auth-art" aria-hidden="true">
+        <div class="art-frame">
+          <div class="drawing"></div>
+          <div class="photo"></div>
+          <i class="art-divider"></i>
+        </div>
+        <figcaption><span class="tag">From line to product</span></figcaption>
+      </figure>
+
+      <section class="auth-card" aria-labelledby="auth-title">
+        <h1 id="auth-title" tabindex="-1">Sign in</h1>
+        <p id="auth-lead" class="lead">Welcome back. Your projects stay in this browser.</p>
+
+        <div class="auth-tabs" role="tablist" aria-label="Account">
+          <button type="button" role="tab" id="tab-sign-in" aria-selected="true" aria-controls="view-form">Sign in</button>
+          <button type="button" role="tab" id="tab-sign-up" aria-selected="false" aria-controls="view-form" tabindex="-1">Create account</button>
+        </div>
+
+        <p id="auth-status" class="auth-status" role="status" aria-live="polite" hidden></p>
+
+        <div id="view-form" class="view" role="tabpanel" aria-labelledby="tab-sign-in">
+          <button type="button" id="google" class="provider">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="google-mark">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" />
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z" />
+              <path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z" />
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z" />
+            </svg>
+            Continue with Google
+          </button>
+          <p class="divider"><span>or with email</span></p>
+          <form id="auth-form" method="post" novalidate>
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" required aria-describedby="email-error" />
+            <p id="email-error" class="field-error" hidden></p>
+            <div class="label-row">
+              <label for="password">Password</label>
+              <button type="button" id="forgot" class="text-button">Forgot password?</button>
+            </div>
+            <div class="password">
+              <input id="password" type="password" autocomplete="current-password" required minlength="8" aria-describedby="password-error strength-text" />
+              <button type="button" class="reveal" aria-controls="password" aria-pressed="false" aria-label="Show password">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+              </button>
+            </div>
+            <p id="password-error" class="field-error" hidden></p>
+            <div class="strength" id="strength" hidden>
+              <div class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <p id="strength-text" aria-live="polite"></p>
+            </div>
+            <button type="submit" id="submit" class="pill dark wide">Sign in</button>
+          </form>
+        </div>
+
+        <div id="view-forgot" class="view" hidden>
+          <form id="forgot-form" method="post" novalidate>
+            <label for="forgot-email">Email</label>
+            <input id="forgot-email" type="email" autocomplete="email" inputmode="email" spellcheck="false" required aria-describedby="forgot-error" />
+            <p id="forgot-error" class="field-error" hidden></p>
+            <button type="submit" class="pill dark wide">Send reset link</button>
+          </form>
+          <button type="button" class="text-button back">Back to sign in</button>
+        </div>
+
+        <div id="view-recovery" class="view" hidden>
+          <form id="recovery-form" method="post" novalidate>
+            <label for="new-password">New password</label>
+            <div class="password">
+              <input id="new-password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="new-password-error new-strength-text" />
+              <button type="button" class="reveal" aria-controls="new-password" aria-pressed="false" aria-label="Show password">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+              </button>
+            </div>
+            <p id="new-password-error" class="field-error" hidden></p>
+            <div class="strength" id="new-strength">
+              <div class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <p id="new-strength-text" aria-live="polite"></p>
+            </div>
+            <button type="submit" class="pill dark wide">Update password</button>
+          </form>
+        </div>
+
+        <div id="view-verify" class="view" hidden>
+          <p class="notice">We sent a confirmation link to <strong id="verify-email"></strong>. Open it on this device to finish creating your account.</p>
+          <button type="button" id="resend" class="pill outline wide">Resend email</button>
+          <button type="button" class="text-button back">Back to sign in</button>
+        </div>
+
+        <div id="view-signed-in" class="view" hidden>
+          <p class="notice">Signed in as <strong id="signed-in-email"></strong>.</p>
+          <a id="continue" class="pill dark wide" href="studio.html">Open Studio</a>
+          <button type="button" id="page-sign-out" class="pill outline wide">Sign out</button>
+        </div>
+
+        <div id="view-disabled" class="view" hidden>
+          <p class="notice">Accounts are not available here yet. Everything in SketchForge works without one, and your projects stay in this browser.</p>
+          <a class="pill dark wide" href="studio.html">Open Studio as guest</a>
+        </div>
+
+        <p class="auth-foot">
+          <a href="studio.html" class="guest-inline">Continue as guest</a>
+          <span>Projects are never uploaded when you sign in.</span>
+        </p>
+        <nav class="policies" aria-label="Policies">
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="terms.html">Terms and Conditions</a>
+        </nav>
+      </section>
+    </main>
+  </body>
+</html>

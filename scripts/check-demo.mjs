@@ -19,11 +19,13 @@ function scan(dir) {
     const file = resolve(dir,entry.name);
     assert(!entry.name.startsWith('.') && !entry.isSymbolicLink(),file);
     if (entry.isDirectory()) {
-      assert(['assets','fonts','intelligence'].includes(entry.name), file);
+      assert(['assets','fonts','intelligence','vendor'].includes(entry.name), file);
       scan(file);
       continue;
     }
-    assert(entry.isFile() && /\.(html|mjs|css|webp|svg|woff2?)$|-LICENSE\.txt$/.test(file), file);
+    // Plain .js is allowed only for unmodified vendored libraries, which are pinned by integrity hash.
+    const vendored = relative(root, dir) === 'vendor' && /\.js$/.test(entry.name);
+    assert(entry.isFile() && (vendored || /\.(html|mjs|css|webp|svg|woff2?)$|-LICENSE\.txt$/.test(file)), file);
     assert(statSync(file).size > 0, file);
     files.add(file);
   }

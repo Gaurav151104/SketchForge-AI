@@ -9,7 +9,9 @@
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="material-lab.css" />
     <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="account.css" />
     <script type="module" src="studio.mjs"></script>
+    <script type="module" src="account-menu.mjs"></script>
   </head>
   <body>
     <header>
@@ -23,6 +25,19 @@
         <button id="export" class="pill dark">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>Export PNG
         </button>
+        <a id="sign-in" class="bare" href="auth.html?next=studio.html" hidden aria-label="Sign in">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg><span>Sign in</span>
+        </a>
+        <div class="account" id="account" hidden>
+          <button id="account-button" class="avatar" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account menu">
+            <span id="account-initials" aria-hidden="true"></span>
+          </button>
+          <div id="account-menu" class="account-menu" role="menu" aria-labelledby="account-button" hidden>
+            <p class="account-who"><span>Signed in as</span><strong id="account-email"></strong></p>
+            <p class="account-note">Signing in does not sync projects. Cloud AI sends the canvas and prompt to Cloudflare.</p>
+            <button type="button" role="menuitem" id="account-sign-out">Sign out</button>
+          </div>
+        </div>
       </div>
     </header>
     <main>
@@ -94,6 +109,7 @@
             <div id="compare" hidden>
               <canvas id="before" width="1200" height="800"></canvas>
               <canvas id="after" width="1200" height="800"></canvas>
+              <canvas id="difference-map" hidden width="0" height="0" aria-label="Orange pixels changed. Gray pixels are unchanged."></canvas>
               <div class="divider"></div>
               <span id="left-label">Before</span><span id="right-label">After</span>
               <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
@@ -115,6 +131,9 @@
         </div>
         <div class="status">
           <span id="hint" role="status">Draw a closed outline, then choose a material.</span>
+          <button id="show-differences" hidden type="button" aria-pressed="false"
+            aria-controls="difference-map difference-stats">Show differences</button>
+          <output id="difference-stats" aria-label="Pixel counts and percentage changed" hidden aria-live="polite"></output>
           <button id="toggle" disabled aria-pressed="false" class="bare">
             <svg viewBox="0 0 24 24">
               <path
@@ -165,6 +184,13 @@
             <button id="invert">Invert mask</button>
             <button id="clear">Clear selection</button>
           </div>
+          <div class="coverage" id="coverage">
+            <div class="line">Coverage <output id="coverage-percent">0%</output></div>
+            <div class="coverage-bar" aria-hidden="true"><span id="coverage-fill"></span></div>
+            <p class="coverage-counts">
+              <span id="coverage-selected">0</span> selected · <span id="coverage-protected">0</span> protected&nbsp;px
+            </p>
+          </div>
           <h3>Components</h3>
           <button id="save-part" class="wide">Save selection</button>
           <div id="parts"></div>
@@ -181,12 +207,22 @@
           </p>
           <button id="base-png" class="wide">Export current image</button>
           <button id="exchange-mask" class="wide">Export B&amp;W mask</button>
+          <button id="import-mask" class="wide" disabled>Import B&amp;W mask</button>
+          <input id="mask-file" type="file" hidden accept="image/png" />
+          <p>Use a 1200 × 800 black and white PNG from this image. White replaces your selection. Undo restores it.</p>
           <button id="import-result" class="pill dark">Import result</button>
           <input id="result" type="file" hidden accept="image/png,image/jpeg,image/webp" />
           <p>
             Only the current selection changes. Import a result at exactly 1200 × 800 pixels. To replace the
             whole image, invert an empty mask.
           </p>
+          <h3>Local tools</h3>
+          <a class="wide" href="material-mapping.html" target="_blank" rel="noopener">Material Mapping ↗</a>
+          <a class="wide" href="smart-selection.html" target="_blank" rel="noopener">Magic Select (experimental) ↗</a>
+          <p>Export the current image first. Open it in either tool in a new tab. Review the mask before applying a material.</p>
+          <h3>Presentation</h3>
+          <a class="wide" href="presentation.html" target="_blank" rel="noopener">Open Presentation Board ↗</a>
+          <p>Export each stage as a PNG, then add the sketch, render and final edit in the new tab. Images stay on this device.</p>
           <h3>Source</h3>
           <button id="original-png" class="wide">Export original canvas</button>
           <button id="upload-file" class="wide" hidden>Download untouched upload</button>
